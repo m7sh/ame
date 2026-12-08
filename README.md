@@ -3,12 +3,7 @@
 > A minimal, keyboard-driven YouTube Music player for the terminal.
 > Runs entirely in **guest mode** — no login, cookies or API keys.
 
-`ame` (雨, "rain") is built with [Textual](https://textual.textualize.io/), uses
-`ytmusicapi` for discovery, direct InnerTube clients (with `yt-dlp` failsafe)
-for low-latency stream resolution and 1 MiB byte-range probing, an on-disk LRU
-audio cache, and headless `mpv` daemons for gapless playback, equal-power
-crossfade, and loudness normalization. The interface is deliberately sparse:
-one tab bar, one list, and a slim player — nothing else competing for attention.
+`ame` (雨, "rain") is a blazing-fast (~3 ms startup) **Rust** terminal music player built with `ratatui`, `tokio`, an **in-process audio playback & DSP engine** (`cpal` + `symphonia` + `libopus` + `realfft` — no `mpv` or `cava` required), direct InnerTube discovery & stream resolution with 1 MiB byte-range probing, and a bounded on-disk LRU audio cache. The interface combines an **Oxide 26 (CBRPNKD)** analog-industrial console with **Walzer Studio** animations (`Tape Deck`, `Signal Ridgeline`, `Beat Arrangement`) and live Omarchy theme syncing.
 
 > **Disclaimer:** `ame` does **not** host, mirror, or distribute any audio, artwork, or lyrics. It runs purely locally on your device as an unauthenticated client/scraper fetching publicly available internet sources (`YouTube Music`, `yt-dlp`, `LRCLIB`) in a clean, respectful way with bounded local caching.
 
@@ -197,31 +192,28 @@ ame --uninstall -y             # Proceed without confirmation prompts
 
 ```
 ame/
-├── app.py              # Textual app: layout, bindings, workers, theme sync
-├── api.py              # Guest-mode ytmusicapi client + StreamResolver bridge
-├── artwork.py          # Cover art cache, Sixel/Halfcell helpers & accent extraction
-├── stream_resolver.py  # InnerTube client walk, 1 MiB probing & yt-dlp failsafe
-├── audio_cache.py      # Bounded 512 MiB LRU disk cache with 2 MiB chunked downloads
-├── equalizer.py        # 7-band EQ presets, headroom preamp & mpv lavfi filter chain
-├── player.py           # Headless mpv IPC daemons: gapless, crossfade, recovery, loudness, EQ
-├── favourites.py       # JSON-backed persistent favourites store
-├── settings.py         # Persistent app preferences & local recently played history
-├── lyrics.py           # Multi-provider word/line-synced lyrics (SimpMusic, BetterLyrics, LyricsPlus, lrc.red, LRCLIB, YTM)
-├── song_info.py        # YouTube watch telemetry & YTMusic track credits (MPTC*)
-├── spotify_import.py   # Public Spotify playlist scraper & YouTube Music track matcher
-├── stats.py            # Monthly listening Replay & hourly activity stats store
-├── integrations.py     # MPRIS2, Discord Rich Presence & ListenBrainz scrobbling
-├── mpris_bridge.py     # System python3 D-Bus MPRIS2 service bridge
-├── spectrum.py         # cava subprocess bridge for the spectrum visualizer
-├── theme.py            # Omarchy palette detection -> native Textual Theme
-├── styles.tcss         # Static stylesheet driven by theme CSS variables
-├── requirements.txt
-├── ame                 # Launcher script
-├── update.sh           # Self-updater script
-├── uninstall.sh        # Uninstaller script
-└── ui/
-    ├── widgets.py      # TopBar, Sidebar, SectionHeader, SeekBar, PlayerBar, NowPlayingView, Spectrum
-    └── views.py        # Home, Explore, Mood, Radio, Album/Playlist, Artist, Search, Library, Queue, Stats, Settings
+├── Cargo.toml / build.rs   # Rust 2024 crate + libopus linking & LTO release config
+├── src/
+│   ├── main.rs             # CLI flags (--help, --version, --update, --uninstall) & tests
+│   ├── app.rs              # Async Tokio event loop, key/mouse handlers & background loaders
+│   ├── audio_engine.rs     # In-process cpal + symphonia + libopus + realfft DSP/playback engine
+│   ├── player.rs           # RustPlayer dual-deck crossfade, gapless queue & audio controls
+│   ├── stream_resolver.py/rs # InnerTube client walk, 1 MiB probing & yt-dlp failsafe
+│   ├── audio_cache.rs      # Bounded 512 MiB LRU disk cache with 2 MiB chunked downloads
+│   ├── equalizer.rs        # 7-band RBJ biquad presets & headroom preamp
+│   ├── lyrics.rs           # Multi-provider word/line-synced lyrics (SimpMusic, BetterLyrics, LyricsPlus, LRCLIB, YTM)
+│   ├── ytmusic.rs          # Async guest-mode WEB_REMIX InnerTube discovery & Spotify playlist import
+│   ├── theme.rs            # Oxide 26, Walzer Studio, Omarchy sync & cover-art tinting
+│   ├── storage.rs          # JSON stores (settings, favourites, history, stats, offsets, home cache)
+│   ├── spectrum.rs         # Artwork fetch & high-res upgrade cache
+│   ├── integrations.rs     # Discord Rich Presence & ListenBrainz scrobbling
+│   └── ui/
+│       ├── mod.rs          # View IDs, click targets & UI state
+│       ├── walzer.rs       # BrailleCanvas reels, ridgeline FFT waveforms, beat arrangement & halfblock art
+│       └── render.rs       # TopBar, Sidebar, PlayerBar, Audio Dossier & overhauled studio views
+├── ame                     # Launcher script (runs compiled target/release/ame, fallback Python app.py)
+├── update.sh               # Self-updater script (git pull + release rebuild)
+└── uninstall.sh            # Uninstaller script
 ```
 
 ---

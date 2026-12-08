@@ -185,6 +185,17 @@ if [ "$STASHED" = true ]; then
     fi
 fi
 
+if [ -f "$DIR/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+    if [ "$FORCE" = true ] || [ ! -x "$DIR/target/release/ame" ] || ! git diff --quiet "$LOCAL_FULL" "$NEW_HASH" -- src/ Cargo.toml Cargo.lock build.rs 2>/dev/null; then
+        log_step "Building optimized Rust release binary..."
+        if cargo build --release --manifest-path "$DIR/Cargo.toml"; then
+            log_success "Rust binary built (target/release/ame)."
+        else
+            log_warn "Rust build failed; launcher will fall back to Python if available."
+        fi
+    fi
+fi
+
 # Update dependencies if requirements.txt changed or force requested
 REQ_CHANGED=false
 if [ "$FORCE" = true ]; then

@@ -79,6 +79,7 @@ from ui.widgets import (
     SeekToMsg,
     JumpQueueIndexMsg,
 )
+from ui.walzer_widgets import TapeDeckClickMsg
 from ui.views import (
     TrendingView,
     ExploreView,
@@ -185,13 +186,13 @@ class AmeApp(App):
 
     def __init__(self) -> None:
         super().__init__()
-        self.theme_manager = OmarchyThemeManager()
-        self._theme_version = 0
-        self._install_theme()
-
         self.settings = AppSettingsStore()
         self.recent_history = RecentHistoryStore()
         s = self.settings.data
+
+        self.theme_manager = OmarchyThemeManager(theme_mode=s.theme_mode)
+        self._theme_version = 0
+        self._install_theme()
 
         self.api = YTMusicAPI()
         self.artwork_cache = ArtworkCache()
@@ -328,6 +329,7 @@ class AmeApp(App):
         np.set_skip_silence(s.skip_silence)
         np.set_dynamic_tint(s.dynamic_art_tint)
         np.set_show_nerd_stats(s.show_nerd_stats)
+        np.set_volume(self.player.volume)
 
         self._refresh_favourites()
         self._refresh_settings_view()
@@ -451,13 +453,19 @@ class AmeApp(App):
             self._apply_theme(colors, notify_user=False)
 
     def action_reload_theme(self) -> None:
-        self.theme_manager.base_theme = self.theme_manager.load_theme()
+        order = ("oxide", "omarchy", "walzer")
+        cur = self.theme_manager.theme_mode
+        new_mode = order[(order.index(cur) + 1) % len(order)] if cur in order else "oxide"
+        self.settings.data.theme_mode = new_mode
+        self.settings.save()
+        self.theme_manager.set_theme_mode(new_mode)
         if self._dynamic_tint and self._current_artwork_img is not None:
             self._apply_dynamic_art_palette(self._current_artwork_img, notify_user=False)
             self.notify(f"theme · {self.theme_manager.base_theme.name}", timeout=2)
         else:
             self.theme_manager.current_theme = self.theme_manager.base_theme
             self._apply_theme(self.theme_manager.current_theme)
+        self._refresh_settings_view()
 
     # ------------------------------------------------------------------ #
     # Thread-safe callback helper
@@ -682,6 +690,7 @@ class AmeApp(App):
     def _on_player_volume_change(self, volume: int) -> None:
         def _update():
             self.query_one("#top_bar", TopBar).volume = volume
+            self.query_one("#view_now_playing", NowPlayingView).set_volume(volume)
             if self.mpris:
                 self.mpris.update_volume(volume)
         self._safe_call(_update)
@@ -734,6 +743,10 @@ class AmeApp(App):
 
     def _set_spectrum_bands(self, bands) -> None:
         self.query_one("#spectrum", Spectrum).set_bands(bands)
+        try:
+            self.query_one("#view_now_playing", NowPlayingView).set_spectrum_bands(bands)
+        except Exception:
+            pass
 
     def _sync_visualizer_visibility(
         self, is_playing: Optional[bool] = None, is_paused: Optional[bool] = None
@@ -1288,6 +1301,14 @@ class AmeApp(App):
                     "sleek 1-row graphic equalizer above the player bar",
                 ),
                 (
+                    "theme_mode",
+                    "visual theme [T]",
+                    {"oxide": "oxide 26 (cbrpnkd)", "omarchy": "omarchy sync", "walzer": "walzer studio"}.get(
+                        s.theme_mode, "oxide 26 (cbrpnkd)"
+                    ),
+                    "cycle Oxide 26 (CBRPNKD), Omarchy desktop sync, and Walzer Studio",
+                ),
+                (
                     "discord_rpc",
                     "discord rich presence",
                     "on" if s.discord_rpc else "off",
@@ -1388,6 +1409,9 @@ class AmeApp(App):
 
     def on_minimize_now_playing_msg(self, msg: MinimizeNowPlayingMsg) -> None:
         self._minimize_now_playing()
+
+    def on_tape_deck_click_msg(self, msg: TapeDeckClickMsg) -> None:
+        self.player.set_volume(msg.volume)
 
     def on_player_control_msg(self, msg: PlayerControlMsg) -> None:
         action = msg.action
@@ -1501,6 +1525,20 @@ class AmeApp(App):
             self.action_toggle_sidebar()
         elif k == "visualizer_enabled":
             self.action_toggle_visualizer()
+        elif k == "theme_mode":
+            order = ("oxide", "omarchy", "walzer")
+            new_mode = order[(order.index(s.theme_mode) + 1) % len(order)] if s.theme_mode in order else "oxide"
+            s.theme_mode = new_mode
+            self.settings.save()
+            self.theme_manager.set_theme_mode(new_mode)
+            if self._dynamic_tint and self._current_artwork_img is not None:
+                self._apply_dynamic_art_palette(self._current_artwork_img, notify_user=False)
+            else:
+                self._apply_theme(self.theme_manager.current_theme, notify_user=False)
+            self.notify(
+                f"theme · {self.theme_manager.base_theme.name}",
+                timeout=2,
+            )
         elif k == "discord_rpc":
             s.discord_rpc = not s.discord_rpc
             self.settings.save()

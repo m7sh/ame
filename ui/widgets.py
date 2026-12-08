@@ -6,8 +6,8 @@ chips, section dividers, a block volume meter and a full-width seek bar.
 """
 
 import math
-import random
-from typing import Any, List, Optional, Tuple
+import time
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image as PILImage
 from rich.markup import escape
@@ -32,7 +32,16 @@ from artwork import (
 from equalizer import get_eq_preset
 from lyrics import LyricLine, LyricsResult, active_lyric_index, active_word_index
 from song_info import SongInfo
-from theme import ThemeColors
+from theme import ThemeColors, track_hue
+from ui.walzer_widgets import (
+    ArrangementLaneMsg,
+    ArrangementStrip,
+    BrailleCanvas,
+    RidgelineSpectrum,
+    TapeDeckClickMsg,
+    TapeDeckWidget,
+    lerp_hex,
+)
 
 
 VIEWS: List[Tuple[str, str, str]] = [
@@ -48,12 +57,22 @@ VIEWS: List[Tuple[str, str, str]] = [
 ]
 
 
-def _chip_text(label: str, color: str, bracket_color: str, bold: bool = True) -> Text:
-    """Build a bracketed chip as rich Text so brackets never collide with Rich markup."""
+def _chip_text(
+    label: str,
+    color: str,
+    bracket_color: str,
+    bold: bool = True,
+    bg_override: Optional[str] = None,
+    ink_override: str = "#130e07",
+) -> Text:
+    """Build a CBRPNKD / Walzer borderless filled key chip as rich Text."""
     out = Text(no_wrap=True)
-    out.append("[", style=bracket_color)
-    out.append(label, style=f"bold {color}" if bold else color)
-    out.append("]", style=bracket_color)
+    active_pill = bold and color == bracket_color
+    if active_pill:
+        out.append(f" {label} ", style=f"bold {ink_override} on {color}")
+    else:
+        bg = bg_override or "#2c2317"
+        out.append(f" {label} ", style=f"{'bold ' if bold else ''}{color} on {bg}")
     return out
 
 
@@ -75,19 +94,7 @@ def _volume_meter(volume: int, cells: int = 8) -> str:
 
 def _lerp_hex(start: str, end: str, factor: float) -> str:
     """Blend two hex colors, factor 0 -> start, 1 -> end."""
-    try:
-        a = int(start.lstrip("#")[:6], 16)
-        b = int(end.lstrip("#")[:6], 16)
-    except ValueError:
-        return start
-
-    factor = max(0.0, min(1.0, factor))
-    channels = []
-    for shift in (16, 8, 0):
-        va = (a >> shift) & 0xFF
-        vb = (b >> shift) & 0xFF
-        channels.append(int(round(va + (vb - va) * factor)))
-    return "#{:02x}{:02x}{:02x}".format(*channels)
+    return lerp_hex(start, end, factor)
 
 
 def _sample(bands: List[float], index: int, count: int) -> float:
@@ -141,32 +148,46 @@ class TopBar(Static):
 
     def render(self) -> Text:
         t = _palette(self)
+        bg = t.panel
+        chip_bg = t.chip
         width = self.size.width
         text = Text(no_wrap=True, overflow="crop")
         self._tab_spans = []
         active_span: Optional[Tuple[int, int]] = None
 
         compact = 0 < width < 100
-        tab_gap = " " if compact else "  "
+        tab_gap = " "
 
-        text.append(" " if compact else "  ")
-        text.append("A M E", style=f"bold {t.accent}")
-        text.append("  " if compact else "   ")
+        text.append(" " if compact else "  ", style=f"on {bg}")
+        text.append(" A M E ", style=f"bold {t.ink} on {t.primary}")
+        text.append(" ↗", style=f"bold {t.foreground} on {bg}")
+        if self.is_buffering:
+            text.append(" ●", style=f"bold {t.warning} on {bg}")
+        elif self.is_playing and not self.is_paused:
+            text.append(" ●", style=f"bold {t.accent} on {bg}")
+        elif self.is_paused:
+            text.append(" ●", style=f"bold {t.warning} on {bg}")
+        else:
+            text.append(" ○", style=f"{t.muted} on {bg}")
+        text.append("  ", style=f"on {bg}")
 
         for index, (key, label, view_id) in enumerate(VIEWS):
             if index:
-                text.append(tab_gap)
+                text.append(tab_gap, style=f"on {bg}")
             start = text.cell_len
             active = view_id == self.active_view_id
+            pill_bg = chip_bg if active else bg
+            text.append(" " if active else "", style=f"on {pill_bg}")
             if active:
-                text.append("▸", style=f"bold {t.accent}")
-            rest_style = f"bold {t.foreground}" if active else t.muted
+                text.append("▸ ", style=f"bold {t.accent} on {pill_bg}")
+            rest_style = f"bold {t.foreground} on {pill_bg}" if active else f"{t.muted} on {pill_bg}"
             if label.lower().startswith(key.lower()):
-                text.append(key[0], style=f"bold {t.accent}")
+                text.append(key[0], style=f"bold {t.accent if active else t.primary} on {pill_bg}")
                 text.append(label[1:], style=rest_style)
             else:
-                text.append(key, style=f"bold {t.accent}")
-                text.append(f" {label}", style=rest_style)
+                text.append(f"{key}·", style=f"bold {t.accent if active else t.primary} on {pill_bg}")
+                text.append(label, style=rest_style)
+            text.append(" " if active else "", style=f"on {pill_bg}")
             end = text.cell_len
             self._tab_spans.append((start, end, view_id))
             if active:
@@ -174,33 +195,41 @@ class TopBar(Static):
 
         if self.status:
             frame = self.SPINNER_FRAMES[self._spinner_idx % len(self.SPINNER_FRAMES)]
-            text.append("  ·  ", style=t.border)
-            text.append(f"{frame} ", style=f"bold {t.accent}")
-            max_status = max(12, width - text.cell_len - 28) if width > 0 else len(self.status)
+            text.append("  ·  ", style=f"{t.border} on {bg}")
+            text.append(f"{frame} ", style=f"bold {t.accent} on {bg}")
+            max_status = max(12, width - text.cell_len - 30) if width > 0 else len(self.status)
             status_str = (
                 self.status if len(self.status) <= max_status else self.status[: max_status - 1] + "…"
             )
-            text.append(status_str, style=t.foreground)
+            text.append(status_str, style=f"{t.foreground} on {bg}")
 
         def _build_right(include_theme: bool, include_help: bool, include_meter: bool) -> Text:
             r = Text(no_wrap=True)
             if include_theme and self.theme_name:
-                r.append(f"{self.theme_name}  ", style=t.border)
+                for sw in (t.secondary, t.primary, t.accent, t.foreground):
+                    r.append("▪", style=f"{sw} on {bg}")
+                r.append(" ", style=f"on {bg}")
+                r.append(f" {self.theme_name.upper()} ", style=f"bold {t.subtext} on {chip_bg}")
+                r.append(" ", style=f"on {bg}")
             if self.sleep_remaining_s > 0:
                 mins, secs = divmod(self.sleep_remaining_s, 60)
-                r.append(f"[☾ {mins:02d}:{secs:02d}]  ", style=f"bold {t.warning}")
+                r.append(f" ☾ {mins:02d}:{secs:02d} ", style=f"bold {t.ink} on {t.warning}")
+                r.append(" ", style=f"on {bg}")
             if abs(self.speed - 1.0) >= 0.01:
-                r.append(f"[{self.speed:.2g}×]  ", style=f"bold {t.primary}")
+                r.append(f" {self.speed:.2g}× ", style=f"bold {t.ink} on {t.primary}")
+                r.append(" ", style=f"on {bg}")
             if include_meter:
-                r.append("VOL ", style=t.border)
-                r.append(_volume_meter(self.volume), style=f"bold {t.success}")
-                r.append(f" {self.volume}%", style=t.muted)
+                r.append("VOL ", style=f"{t.muted} on {bg}")
+                r.append(_volume_meter(self.volume), style=f"bold {t.accent} on {bg}")
+                r.append(f" {self.volume}%", style=f"{t.subtext} on {bg}")
             else:
-                r.append(f"VOL {self.volume}%", style=t.muted)
+                r.append(f"VOL {self.volume}%", style=f"{t.subtext} on {bg}")
             if self.queue_len:
-                r.append(f"  [Q{self.queue_len}]", style=f"bold {t.accent}")
+                r.append(" ", style=f"on {bg}")
+                r.append(f" Q{self.queue_len} ", style=f"bold {t.ink} on {t.accent}")
             if include_help:
-                r.append("  ? help", style=t.border)
+                r.append(" ", style=f"on {bg}")
+                r.append(" ? ", style=f"bold {t.subtext} on {chip_bg}")
             return r
 
         if width > 0:
@@ -215,25 +244,23 @@ class TopBar(Static):
                 right = _build_right(include_theme=False, include_help=False, include_meter=False)
             padding = width - text.cell_len - right.cell_len
             if padding >= 1:
-                text.append(" " * padding)
+                text.append(" " * padding, style=f"on {bg}")
                 text.append_text(right)
         else:
             right = _build_right(include_theme=False, include_help=True, include_meter=True)
-            text.append("  ")
+            text.append("  ", style=f"on {bg}")
             text.append_text(right)
 
-        # Row 2: full-width hairline divider with active tab highlight
+        # Row 2: Swiss calibration ruler with bold verdigris active tab bar
         rule_w = max(width, text.cell_len, 24)
         text.append("\n")
-        if active_span and active_span[1] <= rule_w:
-            a_start, a_end = active_span
-            if a_start > 0:
-                text.append("─" * a_start, style=t.border)
-            text.append("━" * (a_end - a_start), style=f"bold {t.accent}")
-            if a_end < rule_w:
-                text.append("─" * (rule_w - a_end), style=t.border)
-        else:
-            text.append("─" * rule_w, style=t.border)
+        for col_i in range(rule_w):
+            if active_span and active_span[0] <= col_i < active_span[1]:
+                text.append("━", style=f"bold {t.accent} on {t.background}")
+            elif col_i % 12 == 0:
+                text.append("┴", style=f"{t.muted} on {t.background}")
+            else:
+                text.append("─", style=f"{t.chip} on {t.background}")
 
         return text
 
@@ -263,23 +290,22 @@ class SectionHeader(Static):
 
     def render(self) -> Text:
         t = _palette(self)
+        bg = t.panel
         text = Text(no_wrap=True, overflow="crop")
         if not self._label:
             return text
 
-        text.append("▸─ ", style=t.border)
-        text.append(self._label, style=f"bold {t.accent}")
-        text.append(" ──", style=t.border)
+        text.append("┌─ ", style=f"{t.muted} on {bg}")
+        text.append(self._label.upper(), style=f"bold {t.foreground} on {bg}")
 
         for chip_text, active in self._chips:
-            text.append(" ")
+            text.append("  ", style=f"on {bg}")
             if active:
-                text.append(f"[{chip_text}]", style=f"bold {t.accent}")
+                text.append(f" {chip_text} ", style=f"bold {t.ink} on {t.accent}")
             else:
-                text.append(f"[{chip_text}]", style=t.muted)
+                text.append(f" {chip_text} ", style=f"{t.subtext} on {t.chip}")
 
-        if self._chips:
-            text.append(" ──", style=t.border)
+        text.append("  ──┴──", style=f"{t.chip} on {bg}")
         return text
 
 
@@ -322,6 +348,7 @@ class AnimatedLoader(Widget):
 
     def render(self) -> Text:
         t = _palette(self)
+        bg = t.panel
         spin = self.SPINNER[self._frame % len(self.SPINNER)]
         h = self.size.height
         compact = h > 0 and h < 11
@@ -332,8 +359,9 @@ class AnimatedLoader(Widget):
         else:
             text.append("\n")
 
+        text.append("⊕ ", style=f"bold {t.primary}")
         text.append(f"{spin}  ", style=f"bold {t.accent}")
-        text.append(f"{self.title}\n", style=f"bold {t.foreground}")
+        text.append(f"{self.title.upper()}\n", style=f"bold {t.foreground}")
 
         if self.subtitle:
             text.append(f"{self.subtitle}\n", style=t.muted)
@@ -342,27 +370,32 @@ class AnimatedLoader(Widget):
         else:
             text.append("\n")
 
-        num_bars = 22
-        wave_text = Text()
-        for i in range(num_bars):
-            val = (math.sin(self._frame * 0.3 + i * 0.45) + 1) / 2
-            char_idx = int(val * (len(self.WAVE_CHARS) - 1))
-            char = self.WAVE_CHARS[char_idx]
-            style = f"bold {t.accent}" if char_idx >= 4 else t.primary
-            wave_text.append(char, style=style)
-            wave_text.append(" ")
-
-        text.append_text(wave_text)
-        text.append("\n")
+        # Stepped digital pulse + harmonic wave inspired by CBRPNKD SIGNAL WAVE CH 01
+        canvas = BrailleCanvas(26, 3, bg_style=bg)
+        pts = []
+        for x in range(canvas.px_w):
+            u = x / max(1, canvas.px_w - 1)
+            # Quantized industrial stepped pulse mixed with subtle carrier
+            step_val = round((math.sin(u * 12.0 - self._frame * 0.28) + 1.0) * 1.5) / 3.0
+            py = int(round((1.0 - step_val) * (canvas.px_h - 2))) + 1
+            pts.append((x, max(0, min(canvas.px_h - 1, py))))
+        for i in range(len(pts) - 1):
+            col = t.accent if (i // 6 + self._frame // 3) % 2 == 0 else t.primary
+            canvas.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i][1], color=col, priority=2)
+            if pts[i + 1][1] != pts[i][1]:
+                canvas.line(pts[i + 1][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], color=col, priority=2)
+        for line in canvas.render_lines(t.accent):
+            text.append_text(line)
+            text.append("\n")
 
         if not compact:
             text.append("\n")
-            bar_width = 24
-            pos = int((math.sin(self._frame * 0.22) + 1) / 2 * (bar_width - 6))
-            bar_str = "░" * pos + "■" * 6 + "░" * (bar_width - pos - 6)
-            text.append("▸ ", style=t.border)
-            text.append(f"[ {bar_str} ]", style=f"bold {t.accent}")
-            text.append(" ◂\n", style=t.border)
+            bar_width = 28
+            pos = int((math.sin(self._frame * 0.2) + 1) / 2 * (bar_width - 6))
+            text.append("┴" + "─" * max(0, pos - 1), style=t.muted)
+            text.append("━━━━━━", style=f"bold {t.primary}")
+            text.append("─" * max(0, bar_width - pos - 7) + "┴", style=t.muted)
+            text.append("\n")
 
         return text
 
@@ -463,7 +496,7 @@ class SeekBar(Static):
         if filled:
             fill_color = _lerp_hex(t.primary, t.accent, ratio)
             text.append("━" * filled, style=fill_color)
-        text.append("◉", style=f"bold {t.accent}")
+        text.append("┃", style=f"bold {t.foreground}")
         if empty:
             text.append("─" * empty, style=t.border)
         return text
@@ -528,10 +561,11 @@ class SidebarItem(Static):
         self.target = target
 
     def render_item(self, active: bool, t: ThemeColors) -> None:
+        bg = t.chip if active else t.panel
         txt = Text(no_wrap=True, overflow="crop")
-        txt.append("▌ " if active else "  ", style=f"bold {t.accent}" if active else t.border)
-        txt.append(f"{self.key_hint} ", style=f"bold {t.accent}")
-        txt.append(self.item_label, style=f"bold {t.foreground}" if active else t.muted)
+        txt.append("● " if active else "  ", style=f"bold {t.accent} on {bg}" if active else f"{t.border} on {bg}")
+        txt.append(f"{self.key_hint} ", style=f"bold {t.accent if active else t.subtext} on {bg}")
+        txt.append(self.item_label, style=f"bold {t.foreground} on {bg}" if active else f"{t.muted} on {bg}")
         self.update(txt)
 
     def on_click(self, event: events.Click) -> None:
@@ -634,12 +668,13 @@ class Sidebar(Widget):
         t = _palette(self)
         try:
             brand = Text(no_wrap=True)
-            brand.append("  A M E", style=f"bold {t.accent}")
-            brand.append("  ·  雨", style=t.muted)
+            brand.append(" ", style=f"on {t.panel}")
+            brand.append(" A M E ", style=f"bold {t.ink} on {t.primary}")
+            brand.append("  MK-IV", style=t.muted)
             self.query_one("#sidebar_brand", Static).update(brand)
             for hdr in self.query(".sidebar_section"):
                 if isinstance(hdr, Static):
-                    hdr.styles.color = t.border
+                    hdr.styles.color = t.muted
             for item in self.query(SidebarItem):
                 item.render_item(item.target == self.active_view_id, t)
             self._render_footer()
@@ -782,14 +817,14 @@ class PlayerBar(Widget):
             return
 
         if self._track is None:
-            now.update(f"[{t.muted}]♫ nothing playing[/]")
+            now.update(f"[{t.muted}]● idle · select a track[/]")
             return
 
         title = escape(self._track.title)
         artist = escape(self._track.artist)
         now.update(
-            f"[bold {t.accent}]♫ {title}[/]  "
-            f"[{t.border}]·[/]  [{t.secondary}]{artist}[/]"
+            f"[bold {t.foreground}]♫ {title}[/]  "
+            f"[{t.border}]·[/]  [{t.subtext}]{artist}[/]"
         )
 
     def _render_meta(self) -> None:
@@ -801,54 +836,58 @@ class PlayerBar(Widget):
 
         playing, paused, buffering = self._state
         if buffering:
-            glyph, label, color = "◌", "Buffering", t.warning
+            glyph, label, color = "◌", "LOAD", t.warning
         elif paused:
-            glyph, label, color = "⏸", "Paused", t.warning
+            glyph, label, color = "●", "HOLD", t.warning
         elif playing:
             eq = Spectrum._EQ_FRAMES[int(self._pos * 4) % len(Spectrum._EQ_FRAMES)]
-            glyph, label, color = eq, "Playing", t.success
+            glyph, label, color = eq, "LIVE", t.accent
         else:
-            glyph, label, color = "■", "Stopped", t.muted
+            glyph, label, color = "●", "IDLE", t.muted
 
-        elapsed = format_seconds(self._pos)
+        mins, rem = divmod(max(0.0, self._pos), 60.0)
+        secs = int(rem)
+        hundredths = int((rem - secs) * 100) % 100
         total = format_seconds(self._dur) if self._dur > 0 else "--:--"
 
         out = Text(no_wrap=True)
-        out.append(f"{elapsed} / {total}", style=f"bold {t.foreground}")
+        out.append(f"{int(mins):02d}:{secs:02d}", style=f"bold {t.foreground}")
+        out.append(f".{hundredths:02d}", style=t.muted)
+        out.append(f" / {total}", style=t.muted)
         if self._quality:
-            out.append(f"  {self._quality}", style=t.border)
+            out.append(f"  {self._quality.upper()}", style=t.muted)
         out.append(f"   {glyph} {label}", style=f"bold {color}")
 
         if self._loop_mode == "loop_one":
             out.append("  ")
-            out.append_text(_chip_text("↻ LOOP", t.accent, t.accent))
+            out.append_text(_chip_text("↻ LOOP", t.accent, t.accent, bg_override=t.chip))
         elif self._loop_mode == "stop_after_one":
             out.append("  ")
-            out.append_text(_chip_text("■ STOP", t.warning, t.warning))
+            out.append_text(_chip_text("■ STOP", t.warning, t.warning, bg_override=t.chip))
         elif self._loop_mode == "off":
             out.append("  ")
-            out.append_text(_chip_text("→ OFF", t.muted, t.muted, bold=False))
+            out.append_text(_chip_text("→ FLOW", t.muted, t.border, bold=False, bg_override=t.chip))
 
         if self._crossfade_seconds > 0:
             out.append("  ")
-            out.append_text(_chip_text(f"XF {self._crossfade_seconds}s", t.primary, t.primary))
+            out.append_text(_chip_text(f"XF {self._crossfade_seconds}s", t.primary, t.primary, bg_override=t.chip))
 
         if abs(self._speed - 1.0) >= 0.01:
             out.append("  ")
-            out.append_text(_chip_text(f"{self._speed:.2g}×", t.primary, t.primary))
+            out.append_text(_chip_text(f"{self._speed:.2g}×", t.primary, t.primary, bg_override=t.chip))
 
         if self._eq_preset != "flat":
             out.append("  ")
-            out.append_text(_chip_text(f"EQ {get_eq_preset(self._eq_preset).label}", t.secondary, t.secondary))
+            out.append_text(_chip_text(f"EQ {get_eq_preset(self._eq_preset).label.upper()}", t.secondary, t.secondary, bg_override=t.chip))
 
         if self._skip_silence:
             out.append("  ")
-            out.append_text(_chip_text("SKIP", t.success, t.success))
+            out.append_text(_chip_text("SKIP", t.success, t.success, bg_override=t.chip))
 
         if self._sleep_remaining_s > 0:
             mins, secs = divmod(self._sleep_remaining_s, 60)
             out.append("  ")
-            out.append_text(_chip_text(f"☾ {mins:02d}:{secs:02d}", t.warning, t.warning))
+            out.append_text(_chip_text(f"☾ {mins:02d}:{secs:02d}", t.warning, t.warning, bg_override=t.chip))
 
         meta.update(out)
 
@@ -858,14 +897,14 @@ class PlayerBar(Widget):
         play_glyph = "▶" if (paused or not playing) else "⏸"
         if buffering and not playing:
             play_glyph = "◌"
-        fav_txt = Text("♥", style=f"bold {t.accent}") if self._is_fav else Text("♡", style=t.muted)
+        fav_txt = Text(f" ♥ ", style=f"bold {t.secondary} on {t.chip}") if self._is_fav else Text(f" ♡ ", style=f"{t.muted} on {t.chip}")
         try:
-            self.query_one("#mini_btn_prev", ControlChip).update(Text("⏮", style=t.foreground))
-            self.query_one("#mini_btn_play", ControlChip).update(Text(play_glyph, style=f"bold {t.accent}"))
-            self.query_one("#mini_btn_next", ControlChip).update(Text("⏭", style=t.foreground))
+            self.query_one("#mini_btn_prev", ControlChip).update(Text(" ⏮ ", style=f"{t.foreground} on {t.chip}"))
+            self.query_one("#mini_btn_play", ControlChip).update(Text(f" {play_glyph} ", style=f"bold {t.ink} on {t.accent}"))
+            self.query_one("#mini_btn_next", ControlChip).update(Text(" ⏭ ", style=f"{t.foreground} on {t.chip}"))
             self.query_one("#mini_btn_fav", ControlChip).update(fav_txt)
             self.query_one("#mini_btn_expand", ControlChip).update(
-                _chip_text("+ album", t.accent, t.muted)
+                _chip_text("↗ DOSSIER", t.foreground, t.border, bold=False, bg_override=t.chip, ink_override=t.ink)
             )
         except Exception:
             pass
@@ -984,7 +1023,8 @@ class UpNextItem(Static):
 
 
 class NowPlayingView(Widget):
-    """Maximized album window with split lyrics/up-next & playback controls."""
+    """Walzer-inspired Studio Now Playing window with Tape Deck, 3D Ridgeline Spectrum,
+    Arrangement Waveform Lanes, and decaying word-synced lyrics."""
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -1004,6 +1044,7 @@ class NowPlayingView(Widget):
         self._dynamic_tint: bool = True
         self._show_nerd_stats: bool = True
         self._is_fav: bool = False
+        self._volume: int = 80
         self._queue: List[Track] = []
         self._next_track: Optional[Track] = None
         self._queue_count: int = 0
@@ -1017,6 +1058,7 @@ class NowPlayingView(Widget):
         self._lyrics_offset_ms: int = 0
         self._active_lyric_idx: int = -1
         self._active_word_idx: int = -1
+        self._word_lit_ts: Dict[Tuple[int, int], float] = {}
 
     def compose(self) -> ComposeResult:
         with Vertical(id="np_root"):
@@ -1025,11 +1067,15 @@ class NowPlayingView(Widget):
                 yield ControlChip("minimize", "", id="np_minimize_btn")
             with Horizontal(id="np_body"):
                 with Vertical(id="np_left_col"):
-                    with Center(id="np_art_stage"):
-                        with Container(id="np_art_box"):
-                            if self._art_widget is not None:
-                                yield self._art_widget
-                            yield Static("", id="np_art_placeholder")
+                    with Horizontal(id="np_studio_deck"):
+                        with Center(id="np_art_stage"):
+                            with Container(id="np_art_box"):
+                                if self._art_widget is not None:
+                                    yield self._art_widget
+                                yield Static("", id="np_art_placeholder")
+                        yield TapeDeckWidget(id="np_tape_deck")
+                    yield RidgelineSpectrum(id="np_ridgeline")
+                    yield ArrangementStrip(id="np_arrangement")
                     with Vertical(id="np_footer"):
                         yield Static("", id="np_title")
                         yield Static("", id="np_subtitle")
@@ -1072,6 +1118,7 @@ class NowPlayingView(Widget):
         self._sync_art_visibility()
         self._resize_art_box()
         self._render_all()
+        self.set_interval(0.06, self._tick_lyric_fade)
 
     def on_resize(self, event: events.Resize) -> None:
         self._sync_side_panel_visibility()
@@ -1101,37 +1148,51 @@ class NowPlayingView(Widget):
 
     def _sync_side_panel_visibility(self) -> None:
         narrow = self.size.width > 0 and self.size.width < 76
+        total_h = self.size.height or 32
         show_side = self._side_panel in ("lyrics", "queue")
         try:
             side = self.query_one("#np_side_panel", Vertical)
             left = self.query_one("#np_left_col", Vertical)
             stage = self.query_one("#np_art_stage", Center)
+            deck = self.query_one("#np_studio_deck", Horizontal)
+            ridge = self.query_one("#np_ridgeline", RidgelineSpectrum)
+            arr = self.query_one("#np_arrangement", ArrangementStrip)
             side.display = show_side
-            # On narrow terminals, hide the big cover when reading lyrics/queue.
-            stage.display = not (show_side and narrow)
+
             if show_side and narrow:
                 left.styles.height = "auto"
                 left.styles.width = "100%"
                 side.styles.width = "100%"
                 side.styles.height = "1fr"
-                side.styles.border_left = ("none", "transparent")
+                stage.display = False
+                deck.display = total_h >= 28
+                ridge.display = False
+                arr.display = False
             elif show_side:
                 left.styles.height = "100%"
-                left.styles.width = "52%"
-                side.styles.width = "48%"
+                left.styles.width = "54%"
+                side.styles.width = "46%"
                 side.styles.height = "100%"
-                side.styles.border_left = ("tall", _palette(self).border)
+                left_w = max(40, int((self.size.width or 100) * 0.54))
+                stage.display = left_w >= 68 and total_h >= 22
+                deck.display = total_h >= 20
+                ridge.display = total_h >= 29
+                arr.display = total_h >= 36
             else:
                 left.styles.height = "100%"
                 left.styles.width = "100%"
-                side.styles.border_left = ("none", "transparent")
+                stage.display = (self.size.width or 100) >= 72 and total_h >= 20
+                deck.display = total_h >= 20
+                ridge.display = total_h >= 27
+                arr.display = total_h >= 33
+
             self.query_one("#np_lyrics_scroll", VerticalScroll).display = self._side_panel == "lyrics"
             self.query_one("#np_queue_scroll", VerticalScroll).display = self._side_panel == "queue"
         except Exception:
             pass
 
     def _resize_art_box(self) -> None:
-        """Keep the album avatar visually square and always leave room for controls below."""
+        """Keep the album avatar visually square beside the Tape Deck."""
         try:
             box = self.query_one("#np_art_box", Container)
             left = self.query_one("#np_left_col", Vertical)
@@ -1144,11 +1205,10 @@ class NowPlayingView(Widget):
             return
 
         avail_w = left.size.width if left.size.width > 0 else (
-            int(total_w * 0.5) if self._side_panel and total_w >= 76 else total_w
+            int(total_w * 0.54) if self._side_panel and total_w >= 76 else total_w
         )
-        reserved_rows = 14
-        max_rows = max(4, min(36, total_h - reserved_rows))
-        max_cols = max(8, min(88, avail_w - 4))
+        max_rows = 7
+        max_cols = max(8, min(18, avail_w // 3))
         cols, rows = square_cell_dimensions(max_cols, max_rows)
         if cols > 0 and rows > 0:
             box.styles.width = cols
@@ -1174,22 +1234,22 @@ class NowPlayingView(Widget):
         except Exception:
             return
         if self._track is None:
-            ph.update(f"[{t.muted}]\n♫\nno track[/]")
+            ph.update(f"[{t.muted}]\n♫\nidle[/]")
         elif self._track.thumbnail:
-            ph.update(f"[bold {t.accent}]\n♫\n[{t.muted}]loading cover…[/][/]")
+            ph.update(f"[bold {t.accent}]\n♫\n[{t.muted}]loading…[/][/]")
         else:
-            ph.update(f"[bold {t.accent}]\n♫\n[{t.muted}]no cover[/][/]")
+            ph.update(f"[bold {t.accent}]\n♫\n[{t.muted}]no art[/][/]")
 
     def _render_header(self) -> None:
         t = _palette(self)
         backend = image_backend_name()
-        chips = [("album window", True)]
+        chips = [("dossier", True), ("rev 4.5", False)]
         if backend != "placeholder":
             chips.append((backend, False))
         try:
-            self.query_one("#np_header", SectionHeader).set_content("now playing", chips)
+            self.query_one("#np_header", SectionHeader).set_content("unit 01 · audio dossier", chips)
             self.query_one("#np_minimize_btn", ControlChip).update(
-                _chip_text("− minimize", t.accent, t.muted)
+                _chip_text("− MINIMIZE", t.foreground, t.border, bold=False, bg_override=t.chip, ink_override=t.ink)
             )
         except Exception:
             pass
@@ -1221,7 +1281,7 @@ class NowPlayingView(Widget):
         title_w.update(title_txt)
 
         sub_txt = Text(no_wrap=True, overflow="ellipsis")
-        sub_txt.append(self._track.artist, style=t.secondary)
+        sub_txt.append(self._track.artist, style=t.subtext)
         if self._track.album:
             sub_txt.append("  ·  ", style=t.border)
             sub_txt.append(self._track.album, style=t.muted)
@@ -1234,15 +1294,15 @@ class NowPlayingView(Widget):
         album_btn.display = has_album
         info_btn.display = True
         if has_artist:
-            artist_btn.update(_chip_text("g artist", t.primary, t.border, bold=False))
+            artist_btn.update(_chip_text("g ARTIST", t.primary, t.border, bold=False, bg_override=t.chip))
         if has_album:
-            album_btn.update(_chip_text("G album", t.primary, t.border, bold=False))
-        info_btn.update(_chip_text("I info", t.secondary, t.border, bold=False))
+            album_btn.update(_chip_text("G ALBUM", t.primary, t.border, bold=False, bg_override=t.chip))
+        info_btn.update(_chip_text("I INFO", t.subtext, t.border, bold=False, bg_override=t.chip))
 
         if self._show_nerd_stats:
             stats = format_nerd_stats(self._stream_info, self._quality, self._loudness_norm)
             nerd_w.display = bool(stats)
-            nerd_w.update(Text(stats, style=t.muted) if stats else "")
+            nerd_w.update(Text(stats.upper(), style=t.muted) if stats else "")
         else:
             nerd_w.display = False
 
@@ -1250,14 +1310,14 @@ class NowPlayingView(Widget):
         t = _palette(self)
         playing, paused, buffering = self._state
         if buffering:
-            glyph, label, color = "◌", "Buffering", t.warning
+            glyph, label, color = "◌", "LOADING", t.warning
         elif paused:
-            glyph, label, color = "⏸", "Paused", t.warning
+            glyph, label, color = "●", "PAUSED", t.warning
         elif playing:
             eq = Spectrum._EQ_FRAMES[int(self._pos * 4) % len(Spectrum._EQ_FRAMES)]
-            glyph, label, color = eq, "Playing", t.success
+            glyph, label, color = eq, "LIVE", t.accent
         else:
-            glyph, label, color = "■", "Stopped", t.muted
+            glyph, label, color = "●", "IDLE", t.muted
 
         elapsed = format_seconds(self._pos)
         total = format_seconds(self._dur) if self._dur > 0 else "--:--"
@@ -1274,72 +1334,74 @@ class NowPlayingView(Widget):
 
     def _render_controls(self) -> None:
         t = _palette(self)
+        bg = t.chip
+        ink = t.ink
         playing, paused, buffering = self._state
-        play_label = "▶ play" if (paused or not playing) else "⏸ pause"
+        play_label = "▶ PLAY" if (paused or not playing) else "⏸ PAUSE"
         if buffering and not playing:
-            play_label = "◌ loading"
+            play_label = "◌ LOAD"
 
-        fav_chip = _chip_text("♥ fav", t.accent, t.accent) if self._is_fav else _chip_text("♡ fav", t.muted, t.border, bold=False)
+        fav_chip = _chip_text("♥ FAV", t.secondary, t.secondary, bg_override=bg, ink_override=t.foreground) if self._is_fav else _chip_text("♡ FAV", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         if self._loop_mode == "loop_one":
-            loop_chip = _chip_text("↻ loop 1", t.accent, t.accent)
+            loop_chip = _chip_text("↻ LOOP 1", t.accent, t.accent, bg_override=bg, ink_override=ink)
         elif self._loop_mode == "stop_after_one":
-            loop_chip = _chip_text("■ stop 1", t.warning, t.warning)
+            loop_chip = _chip_text("■ STOP 1", t.warning, t.warning, bg_override=bg, ink_override=ink)
         else:
-            loop_chip = _chip_text("→ flow", t.muted, t.border, bold=False)
+            loop_chip = _chip_text("→ FLOW", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
 
         xfade_chip = (
-            _chip_text(f"XF {self._crossfade_seconds}s", t.primary, t.primary)
+            _chip_text(f"XF {self._crossfade_seconds}s", t.primary, t.primary, bg_override=bg, ink_override=ink)
             if self._crossfade_seconds > 0
-            else _chip_text("XF off", t.muted, t.border, bold=False)
+            else _chip_text("XF", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
         norm_chip = (
-            _chip_text("NORM", t.success, t.success)
+            _chip_text("NORM", t.success, t.success, bg_override=bg, ink_override=ink)
             if self._loudness_norm
-            else _chip_text("NORM off", t.muted, t.border, bold=False)
+            else _chip_text("NORM", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
         speed_chip = (
-            _chip_text(f"{self._speed:.2g}×", t.primary, t.primary)
+            _chip_text(f"{self._speed:.2g}×", t.primary, t.primary, bg_override=bg, ink_override=ink)
             if abs(self._speed - 1.0) >= 0.01
-            else _chip_text("1×", t.muted, t.border, bold=False)
+            else _chip_text("1×", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
-        eq_label = get_eq_preset(self._eq_preset).label
+        eq_label = get_eq_preset(self._eq_preset).label.upper()
         eq_chip = (
-            _chip_text(f"EQ {eq_label}", t.secondary, t.secondary)
+            _chip_text(f"EQ {eq_label}", t.primary, t.primary, bg_override=bg, ink_override=ink)
             if self._eq_preset != "flat"
-            else _chip_text("EQ flat", t.muted, t.border, bold=False)
+            else _chip_text("EQ", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
         skip_chip = (
-            _chip_text("SKIP", t.success, t.success)
+            _chip_text("SKIP", t.success, t.success, bg_override=bg, ink_override=ink)
             if self._skip_silence
-            else _chip_text("skip", t.muted, t.border, bold=False)
+            else _chip_text("SKIP", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
         if self._sleep_remaining_s > 0:
             mins, secs = divmod(self._sleep_remaining_s, 60)
-            sleep_chip = _chip_text(f"☾ {mins:02d}:{secs:02d}", t.warning, t.warning)
+            sleep_chip = _chip_text(f"☾ {mins:02d}:{secs:02d}", t.warning, t.warning, bg_override=bg, ink_override=ink)
         else:
-            sleep_chip = _chip_text("☾ sleep", t.muted, t.border, bold=False)
+            sleep_chip = _chip_text("☾", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
 
         lyrics_chip = (
-            _chip_text("L lyrics", t.accent, t.accent)
+            _chip_text("L LYRICS", t.accent, t.accent, bg_override=bg, ink_override=ink)
             if self._side_panel == "lyrics"
-            else _chip_text("L lyrics", t.muted, t.border, bold=False)
+            else _chip_text("L LYRICS", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
         queue_chip = (
-            _chip_text("O queue", t.accent, t.accent)
+            _chip_text("O QUEUE", t.accent, t.accent, bg_override=bg, ink_override=ink)
             if self._side_panel == "queue"
-            else _chip_text("O queue", t.muted, t.border, bold=False)
+            else _chip_text("O QUEUE", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
         tint_chip = (
-            _chip_text("D tint", t.secondary, t.secondary)
+            _chip_text("D TINT", t.primary, t.primary, bg_override=bg, ink_override=ink)
             if self._dynamic_tint
-            else _chip_text("D tint", t.muted, t.border, bold=False)
+            else _chip_text("D TINT", t.muted, t.border, bold=False, bg_override=bg, ink_override=ink)
         )
 
         try:
             self.query_one("#np_btn_fav", ControlChip).update(fav_chip)
-            self.query_one("#np_btn_prev", ControlChip).update(_chip_text("⏮ prev", t.foreground, t.border, bold=False))
-            self.query_one("#np_btn_play", ControlChip).update(_chip_text(play_label, t.accent, t.accent))
-            self.query_one("#np_btn_next", ControlChip).update(_chip_text("⏭ next", t.foreground, t.border, bold=False))
+            self.query_one("#np_btn_prev", ControlChip).update(_chip_text("⏮ PREV", t.foreground, t.border, bold=False, bg_override=bg, ink_override=ink))
+            self.query_one("#np_btn_play", ControlChip).update(_chip_text(play_label, t.accent, t.accent, bg_override=bg, ink_override=ink))
+            self.query_one("#np_btn_next", ControlChip).update(_chip_text("⏭ NEXT", t.foreground, t.border, bold=False, bg_override=bg, ink_override=ink))
             self.query_one("#np_btn_loop", ControlChip).update(loop_chip)
             self.query_one("#np_btn_xfade", ControlChip).update(xfade_chip)
             self.query_one("#np_btn_norm", ControlChip).update(norm_chip)
@@ -1378,7 +1440,7 @@ class NowPlayingView(Widget):
         try:
             header = self.query_one("#np_side_header", SectionHeader)
             self.query_one("#np_side_close_btn", ControlChip).update(
-                _chip_text("×", t.muted, t.border, bold=False)
+                _chip_text("×", t.subtext, t.border, bold=False, bg_override=t.chip)
             )
         except Exception:
             return
@@ -1425,6 +1487,16 @@ class NowPlayingView(Widget):
         scroll.mount_all(widgets)
         self._style_lyric_lines(scroll_to_active=True)
 
+    def _tick_lyric_fade(self) -> None:
+        if not self.display or self._side_panel != "lyrics" or not self._word_lit_ts:
+            return
+        now = time.monotonic()
+        expired = [k for k, ts in self._word_lit_ts.items() if now - ts > 0.55]
+        for k in expired:
+            self._word_lit_ts.pop(k, None)
+        if self._active_lyric_idx >= 0:
+            self._style_lyric_lines(scroll_to_active=False)
+
     def _style_lyric_lines(self, scroll_to_active: bool = False) -> None:
         if self._side_panel != "lyrics":
             return
@@ -1435,6 +1507,7 @@ class NowPlayingView(Widget):
         except Exception:
             return
 
+        now = time.monotonic()
         near_style = _lerp_hex(t.muted, t.foreground, 0.72)
         mid_style = _lerp_hex(t.muted, t.foreground, 0.32)
         far_style = t.muted
@@ -1453,12 +1526,18 @@ class NowPlayingView(Widget):
                     for wi, word in enumerate(line.words):
                         if wi:
                             rich_line.append(" ")
-                        if wi < self._active_word_idx:
-                            style = f"bold {t.accent}"
-                        elif wi == self._active_word_idx:
-                            style = f"bold reverse {t.accent}"
+                        if wi == self._active_word_idx:
+                            style = f"bold {t.ink} on {t.accent}"
+                        elif wi < self._active_word_idx:
+                            ts = self._word_lit_ts.get((idx, wi))
+                            if ts is not None:
+                                age = max(0.0, min(1.0, (now - ts) / 0.45))
+                                fg = lerp_hex(t.foreground, t.accent, 0.4 + 0.6 * (1.0 - age))
+                                style = f"bold {fg}"
+                            else:
+                                style = f"bold {t.accent}"
                         else:
-                            style = f"bold {t.foreground}"
+                            style = f"{t.subtext}"
                         rich_line.append(word.text, style=style)
                     item.update(rich_line)
                 elif line.is_gap:
@@ -1509,15 +1588,17 @@ class NowPlayingView(Widget):
             scroll.mount(Static(f"\n[{t.muted}]queue is empty · autoplay active[/]", classes="lyric_empty"))
             return
 
+        pal_mode = "walzer" if "walzer" in (t.name or "").lower() else "oxide"
         widgets: List[Widget] = []
         for idx, tr in enumerate(self._queue):
             row = UpNextItem(idx, tr, classes="up_next_row")
-            prefix = f"[bold {t.accent}]▸ NEXT[/]" if idx == 0 else f"[{t.accent}]{idx + 1:>2}.[/]"
+            hue = track_hue(idx + 1, pal_mode)
+            badge = f"[{hue}]●[/] [bold {t.accent}]NEXT[/]" if idx == 0 else f"[{hue}]●[/] [{t.muted}]{idx + 1:02d}[/]"
             row.update(
-                f"{prefix} "
+                f"{badge} "
                 f"[{'bold ' if idx == 0 else ''}{t.foreground}]{escape(tr.title)}[/] "
-                f"[{t.border}]—[/] [{t.secondary}]{escape(tr.artist)}[/] "
-                f"[{t.muted}]({tr.display_duration})[/]"
+                f"[{t.border}]·[/] [{t.subtext}]{escape(tr.artist)}[/] "
+                f"[{t.muted}]{tr.display_duration}[/]"
             )
             widgets.append(row)
         scroll.mount_all(widgets)
@@ -1547,9 +1628,15 @@ class NowPlayingView(Widget):
             self._lyrics_offset_ms = 0
             self._active_lyric_idx = -1
             self._active_word_idx = -1
+            self._word_lit_ts.clear()
             self.set_artwork(None)
         elif stream_info is not None:
             self._stream_info = stream_info
+        try:
+            self.query_one("#np_tape_deck", TapeDeckWidget).set_track(track, self._quality)
+            self.query_one("#np_arrangement", ArrangementStrip).set_tracks(track, self._queue)
+        except Exception:
+            pass
         self._render_track_info()
         self._render_placeholder()
         if self._side_panel == "lyrics":
@@ -1607,6 +1694,10 @@ class NowPlayingView(Widget):
         self._stream_info = stream_info
         if quality:
             self._quality = quality
+        try:
+            self.query_one("#np_tape_deck", TapeDeckWidget).set_quality(self._quality)
+        except Exception:
+            pass
         self._render_track_info()
 
     def set_artwork(self, img: Optional[PILImage.Image]) -> None:
@@ -1622,6 +1713,11 @@ class NowPlayingView(Widget):
     def set_progress(self, pos: float, duration: float) -> None:
         self._pos = pos
         self._dur = duration
+        try:
+            self.query_one("#np_tape_deck", TapeDeckWidget).set_progress(pos, duration)
+            self.query_one("#np_arrangement", ArrangementStrip).set_progress(pos, duration)
+        except Exception:
+            pass
         self._render_progress()
         if self._lyrics.synced and self._lyrics.lines:
             new_idx = active_lyric_index(
@@ -1637,15 +1733,44 @@ class NowPlayingView(Widget):
             if new_idx != self._active_lyric_idx:
                 self._active_lyric_idx = new_idx
                 self._active_word_idx = new_word
+                if new_idx >= 0 and new_word >= 0:
+                    self._word_lit_ts[(new_idx, new_word)] = time.monotonic()
                 self._style_lyric_lines(scroll_to_active=True)
             elif new_word != self._active_word_idx:
+                if self._active_lyric_idx >= 0 and self._active_word_idx >= 0:
+                    self._word_lit_ts[(self._active_lyric_idx, self._active_word_idx)] = time.monotonic()
                 self._active_word_idx = new_word
                 self._style_lyric_lines(scroll_to_active=False)
 
     def set_state(self, is_playing: bool, is_paused: bool, is_buffering: bool) -> None:
         self._state = (is_playing, is_paused, is_buffering)
+        try:
+            self.query_one("#np_tape_deck", TapeDeckWidget).set_state(is_playing, is_paused, is_buffering)
+            self.query_one("#np_ridgeline", RidgelineSpectrum).set_state(is_playing, is_paused)
+            self.query_one("#np_arrangement", ArrangementStrip).set_state(is_playing, is_paused)
+        except Exception:
+            pass
         self._render_progress()
         self._render_controls()
+
+    def set_spectrum_bands(self, bands: List[float]) -> None:
+        try:
+            self.query_one("#np_ridgeline", RidgelineSpectrum).set_bands(bands)
+            self.query_one("#np_tape_deck", TapeDeckWidget).push_audio_energy(bands)
+            self.query_one("#np_arrangement", ArrangementStrip).push_audio_energy(bands)
+        except Exception:
+            pass
+
+    def set_volume(self, volume: int) -> None:
+        self._volume = max(0, min(100, int(volume)))
+        try:
+            self.query_one("#np_tape_deck", TapeDeckWidget).set_volume(self._volume)
+        except Exception:
+            pass
+
+    def on_arrangement_lane_msg(self, msg: ArrangementLaneMsg) -> None:
+        if msg.queue_index >= 0:
+            self.post_message(JumpQueueIndexMsg(msg.queue_index))
 
     def set_favourite(self, is_fav: bool) -> None:
         self._is_fav = bool(is_fav)
@@ -1667,6 +1792,10 @@ class NowPlayingView(Widget):
 
     def set_speed(self, speed: float) -> None:
         self._speed = float(speed)
+        try:
+            self.query_one("#np_tape_deck", TapeDeckWidget).set_speed(self._speed)
+        except Exception:
+            pass
         self._render_controls()
 
     def set_eq_preset(self, preset_id: str) -> None:
@@ -1693,6 +1822,10 @@ class NowPlayingView(Widget):
         self._queue = list(queue)
         self._queue_count = len(queue)
         self._next_track = queue[0] if queue else None
+        try:
+            self.query_one("#np_arrangement", ArrangementStrip).set_tracks(self._track, self._queue)
+        except Exception:
+            pass
         self._render_up_next()
         if self._side_panel == "queue":
             self._render_side_panel()
@@ -1701,6 +1834,9 @@ class NowPlayingView(Widget):
         self._render_all()
         try:
             self.query_one("#np_seek", SeekBar).refresh()
+            self.query_one("#np_tape_deck", TapeDeckWidget).refresh()
+            self.query_one("#np_ridgeline", RidgelineSpectrum).refresh()
+            self.query_one("#np_arrangement", ArrangementStrip).refresh()
         except Exception:
             pass
 

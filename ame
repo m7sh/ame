@@ -47,7 +47,9 @@ esac
 
 cd "$DIR" || exit 1
 
-if [ -x "$DIR/.venv/bin/python" ]; then
+if [ -x "$DIR/target/release/ame" ]; then
+    exec "$DIR/target/release/ame" "$@"
+elif [ -x "$DIR/.venv/bin/python" ]; then
     exec "$DIR/.venv/bin/python" "$DIR/app.py" "$@"
 else
     exec python3 "$DIR/app.py" "$@"

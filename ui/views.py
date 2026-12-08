@@ -22,7 +22,7 @@ from textual.message import Message
 
 from api import Album, Artist, Category, Playlist, Track, format_seconds
 from stats import ArtistStat, StatsSummary
-from theme import ThemeColors
+from theme import ThemeColors, track_hue
 from ui.widgets import SectionHeader, AnimatedLoader, _lerp_hex
 
 
@@ -1332,8 +1332,13 @@ class QueueView(TableFitMixin, Widget):
         table = self.query_one("#queue_table", DataTable)
         prev_row = table.cursor_row
         table.clear()
+        pal_mode = "walzer" if "walzer" in (_theme(self).name or "").lower() else "oxide"
         for idx, tr in enumerate(queue, 1):
-            table.add_row(str(idx), tr.title, tr.artist, tr.display_duration,
+            hue = track_hue(idx, pal_mode)
+            num_cell = Text(no_wrap=True)
+            num_cell.append("●", style=f"bold {hue}")
+            num_cell.append(f"{idx:>2}", style=_theme(self).muted)
+            table.add_row(num_cell, tr.title, tr.artist, tr.display_duration,
                           key=f"q_{tr.id}_{idx}")
         if queue:
             target_row = max(0, min(prev_row, len(queue) - 1))

@@ -39,6 +39,7 @@ class AppSettings:
     dynamic_art_tint: bool = True
     show_sidebar: bool = True
     visualizer_enabled: bool = True
+    theme_mode: str = "oxide"
     discord_rpc: bool = True
     mpris_enabled: bool = True
     scrobble_enabled: bool = True
@@ -70,6 +71,11 @@ class AppSettingsStore:
                         dynamic_art_tint=bool(raw.get("dynamic_art_tint", True)),
                         show_sidebar=bool(raw.get("show_sidebar", True)),
                         visualizer_enabled=bool(raw.get("visualizer_enabled", True)),
+                        theme_mode=(
+                            raw.get("theme_mode")
+                            if raw.get("theme_mode") in ("oxide", "omarchy", "walzer")
+                            else "oxide"
+                        ),
                         discord_rpc=bool(raw.get("discord_rpc", True)),
                         mpris_enabled=bool(raw.get("mpris_enabled", True)),
                         scrobble_enabled=bool(raw.get("scrobble_enabled", True)),

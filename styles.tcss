@@ -1,16 +1,14 @@
-/* ame — minimal terminal stylesheet.
- * All colors are CSS variables injected by the Omarchy theme engine,
- * so switching themes never rewrites or reparses this file.
- *
- * Backgrounds resolve to `ansi_default` so the terminal's own background
- * (and its opacity/transparency) shows through. */
+/* ame — Walzer-inspired flat, dark music workstation stylesheet.
+ * Panels are slightly lighter near-black tiles ($ame-panel / $ame-surface)
+ * over $ame-bg: tone and space separate them, never heavy outlines.
+ * Controls are filled borderless keys ($ame-chip -> $ame-hover). */
 
 App {
-    background: ansi_default;
+    background: $ame-bg;
 }
 
 Screen {
-    background: ansi_default;
+    background: $ame-bg;
     color: $ame-fg;
     layout: vertical;
     overflow: hidden;
@@ -23,7 +21,7 @@ Screen {
 TopBar {
     dock: top;
     height: 2;
-    background: ansi_default;
+    background: $ame-panel;
     padding: 0;
     content-align: left top;
 }
@@ -34,28 +32,26 @@ TopBar {
 #spectrum {
     height: 1;
     width: 100%;
-    background: ansi_default;
+    background: $ame-panel;
     padding: 0 2;
-    margin: 0;
+    margin: 1 0 0 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Main content                                                        */
-/* ------------------------------------------------------------------ */
 /* ------------------------------------------------------------------ */
 /* Main workspace & left navigation sidebar                            */
 /* ------------------------------------------------------------------ */
 #main_body {
     width: 100%;
     height: 1fr;
-    background: ansi_default;
+    background: $ame-bg;
 }
 
 Sidebar {
     width: 23;
     height: 100%;
-    background: ansi_default;
-    border-right: tall $ame-border;
+    background: $ame-panel;
+    border: none;
+    margin: 0 1 0 0;
     padding: 1 1 1 0;
     layout: vertical;
 }
@@ -64,7 +60,7 @@ Sidebar {
     height: 2;
     width: 100%;
     padding: 0 1;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 .sidebar_section {
@@ -72,16 +68,16 @@ Sidebar {
     width: 100%;
     margin: 1 0 0 0;
     padding: 0 1;
-    color: $ame-border;
+    color: $ame-muted;
     text-style: bold;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 .sidebar_item {
     height: 1;
     width: 100%;
     padding: 0 1;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 .sidebar_item:hover {
@@ -91,41 +87,43 @@ Sidebar {
 #sidebar_spacer {
     width: 100%;
     height: 1fr;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 #sidebar_footer {
     width: 100%;
     height: auto;
     padding: 1 1 0 1;
-    border-top: hkey $ame-border;
+    border-top: none;
     color: $ame-muted;
-    background: ansi_default;
+    background: $ame-surface;
 }
 
 #content_switcher {
     width: 1fr;
     height: 100%;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 .view_content_container {
     width: 100%;
     height: 100%;
     layout: vertical;
+    background: $ame-panel;
 }
 
 .section_header {
     height: 1;
     padding: 0 2;
-    background: ansi_default;
+    margin: 1 0 0 0;
+    background: $ame-panel;
 }
 
 AnimatedLoader {
     width: 100%;
     height: 1fr;
     content-align: center middle;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 /* ------------------------------------------------------------------ */
@@ -133,7 +131,7 @@ AnimatedLoader {
 /* ------------------------------------------------------------------ */
 DataTable {
     height: 1fr;
-    background: ansi_default;
+    background: $ame-panel;
     border: none;
     padding: 0 2;
     overflow-x: hidden;
@@ -142,7 +140,7 @@ DataTable {
 }
 
 DataTable > .datatable--header {
-    background: transparent;
+    background: $ame-panel;
     color: $ame-muted;
     text-style: bold;
 }
@@ -154,7 +152,7 @@ DataTable > .datatable--header-cursor {
 
 DataTable > .datatable--cursor {
     background: $ame-hover;
-    color: $ame-primary;
+    color: $ame-accent;
     text-style: bold;
 }
 
@@ -171,12 +169,12 @@ DataTable > .datatable--fixed {
 /* ------------------------------------------------------------------ */
 TabbedContent {
     height: 1fr;
-    background: transparent;
+    background: $ame-panel;
 }
 
 Tabs {
     height: 1;
-    background: transparent;
+    background: $ame-panel;
     border: none;
 }
 
@@ -184,18 +182,19 @@ Tab {
     height: 1;
     padding: 0 2 0 1;
     color: $ame-muted;
-    background: transparent;
+    background: $ame-panel;
     text-style: none;
 }
 
 Tab:hover {
     color: $ame-fg;
+    background: $ame-chip;
 }
 
 Tab.-active {
     color: $ame-accent;
-    background: transparent;
-    text-style: bold underline;
+    background: $ame-chip;
+    text-style: bold;
 }
 
 /* ------------------------------------------------------------------ */
@@ -204,7 +203,7 @@ Tab.-active {
 #search_input {
     height: 1;
     margin: 1 2 0 2;
-    background: ansi_default;
+    background: $ame-surface;
     color: $ame-fg;
     border: none;
     padding: 0 1;
@@ -221,8 +220,9 @@ Tab.-active {
 PlayerBar {
     dock: bottom;
     height: auto;
-    background: ansi_default;
-    border-top: hkey $ame-border;
+    background: $ame-panel;
+    border-top: none;
+    margin: 1 0 0 0;
     padding: 0 2 0 2;
     layout: vertical;
 }
@@ -230,21 +230,21 @@ PlayerBar {
 #player_bar_body {
     height: 3;
     width: 100%;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 #mini_art_box {
     width: 6;
     height: 3;
     margin: 0 2 0 0;
-    background: ansi_default;
+    background: $ame-surface;
     align: center middle;
 }
 
 #mini_art_image {
     width: 6;
     height: 3;
-    background: ansi_default;
+    background: $ame-surface;
 }
 
 #mini_art_placeholder {
@@ -252,19 +252,20 @@ PlayerBar {
     height: 3;
     content-align: center middle;
     color: $ame-accent;
-    background: ansi_default;
+    background: $ame-surface;
 }
 
 #player_bar_main {
     width: 1fr;
     height: 3;
     layout: vertical;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 #player_row {
     height: 1;
     width: 100%;
+    background: $ame-panel;
 }
 
 #player_now {
@@ -281,13 +282,15 @@ PlayerBar {
 #player_controls_row {
     height: 1;
     width: 100%;
+    background: $ame-panel;
 }
 
 .mini_btn {
     width: auto;
     height: 1;
-    padding: 0 1 0 0;
-    background: ansi_default;
+    padding: 0;
+    margin: 0 1 0 0;
+    background: $ame-chip;
 }
 
 .mini_btn:hover {
@@ -295,7 +298,8 @@ PlayerBar {
 }
 
 #mini_btn_expand {
-    padding: 0 0 0 1;
+    margin: 0;
+    padding: 0;
 }
 
 #player_controls_spacer {
@@ -306,40 +310,44 @@ PlayerBar {
 SeekBar {
     height: 1;
     width: 100%;
+    background: $ame-panel;
 }
 
 /* ------------------------------------------------------------------ */
-/* Maximized Now Playing album window                                  */
+/* Maximized Walzer Studio Now Playing window                          */
 /* ------------------------------------------------------------------ */
 NowPlayingView {
     width: 100%;
     height: 100%;
-    background: ansi_default;
+    background: $ame-bg;
 }
 
 #np_root {
     width: 100%;
     height: 100%;
-    padding: 0 2 1 2;
+    padding: 0 1 0 1;
     layout: vertical;
-    background: ansi_default;
+    background: $ame-bg;
 }
 
 #np_header_row {
     height: 1;
     width: 100%;
-    background: ansi_default;
+    padding: 0 1;
+    background: $ame-panel;
 }
 
 #np_header {
     width: 1fr;
+    margin: 0;
     padding: 0;
+    background: $ame-panel;
 }
 
 #np_minimize_btn {
     width: auto;
     height: 1;
-    background: ansi_default;
+    background: $ame-chip;
 }
 
 #np_minimize_btn:hover {
@@ -349,39 +357,103 @@ NowPlayingView {
 #np_body {
     width: 100%;
     height: 1fr;
-    background: ansi_default;
+    margin: 1 0 0 0;
+    background: $ame-bg;
 }
 
 #np_left_col {
     width: 100%;
     height: 100%;
     layout: vertical;
-    background: ansi_default;
+    background: $ame-bg;
+}
+
+#np_studio_deck {
+    width: 100%;
+    height: 7;
+    background: $ame-bg;
+}
+
+#np_art_stage {
+    width: auto;
+    height: 7;
+    margin: 0 1 0 0;
+    padding: 0 1;
+    align: center middle;
+    background: $ame-panel;
+}
+
+#np_art_box {
+    width: 14;
+    height: 7;
+    align: center middle;
+    background: $ame-surface;
+}
+
+#np_art_image {
+    width: 100%;
+    height: 100%;
+    background: $ame-surface;
+}
+
+#np_art_placeholder {
+    width: 100%;
+    height: 100%;
+    content-align: center middle;
+    text-align: center;
+    border: none;
+    background: $ame-surface;
+}
+
+#np_tape_deck {
+    width: 1fr;
+    height: 7;
+    padding: 0 1;
+    background: $ame-panel;
+}
+
+#np_ridgeline {
+    width: 100%;
+    height: 7;
+    margin: 1 0 0 0;
+    padding: 0 1;
+    background: $ame-panel;
+}
+
+#np_arrangement {
+    width: 100%;
+    height: 5;
+    margin: 1 0 0 0;
+    padding: 0 1;
+    background: $ame-panel;
 }
 
 #np_side_panel {
-    width: 48%;
+    width: 46%;
     height: 100%;
-    padding: 0 0 0 2;
+    margin: 0 0 0 1;
+    padding: 0 1;
     layout: vertical;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 #np_side_header_row {
     height: 1;
     width: 100%;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 #np_side_header {
     width: 1fr;
+    margin: 0;
     padding: 0;
+    background: $ame-panel;
 }
 
 #np_side_close_btn {
     width: auto;
     height: 1;
-    background: ansi_default;
+    background: $ame-chip;
 }
 
 #np_side_close_btn:hover {
@@ -392,7 +464,7 @@ NowPlayingView {
     width: 100%;
     height: 1fr;
     margin: 1 0 0 0;
-    background: ansi_default;
+    background: $ame-panel;
     scrollbar-size-vertical: 0;
     scrollbar-size-horizontal: 0;
 }
@@ -400,20 +472,20 @@ NowPlayingView {
 .lyric_line {
     width: 100%;
     height: auto;
-    padding: 0 2;
+    padding: 0 1;
     margin: 0 0 1 0;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 .lyric_line:hover {
-    background: $ame-hover;
+    background: $ame-surface;
 }
 
 .lyric_empty {
     width: 100%;
     height: auto;
     text-align: center;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 .up_next_row {
@@ -421,74 +493,20 @@ NowPlayingView {
     height: auto;
     padding: 0 1;
     text-overflow: ellipsis;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 .up_next_row:hover {
-    background: $ame-hover;
-}
-
-#np_links_row {
-    width: 100%;
-    height: 1;
-    align: center middle;
-    background: ansi_default;
-}
-
-#np_subtitle {
-    width: 100%;
-    height: 1;
-    content-align: center middle;
-    text-align: center;
-    text-overflow: ellipsis;
-}
-
-.np_link_btn {
-    width: auto;
-    height: 1;
-    padding: 0 1;
-    background: ansi_default;
-}
-
-.np_link_btn:hover {
-    background: $ame-hover;
-}
-
-#np_art_stage {
-    width: 100%;
-    height: 1fr;
-    align: center middle;
-    background: ansi_default;
-    margin: 1 0;
-}
-
-#np_art_box {
-    width: 24;
-    height: 12;
-    align: center middle;
-    background: ansi_default;
-}
-
-#np_art_image {
-    width: 100%;
-    height: 100%;
-    background: ansi_default;
-}
-
-#np_art_placeholder {
-    width: 100%;
-    height: 100%;
-    content-align: center middle;
-    text-align: center;
-    border: round $ame-border;
-    background: ansi_default;
+    background: $ame-surface;
 }
 
 #np_footer {
     width: 100%;
     height: auto;
+    margin: 1 0 0 0;
+    padding: 0 1;
     layout: vertical;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 #np_title {
@@ -507,13 +525,31 @@ NowPlayingView {
     text-overflow: ellipsis;
 }
 
+#np_links_row {
+    width: 100%;
+    height: 1;
+    align: center middle;
+    background: $ame-panel;
+}
+
+.np_link_btn {
+    width: auto;
+    height: 1;
+    padding: 0;
+    margin: 0 1 0 0;
+    background: $ame-chip;
+}
+
+.np_link_btn:hover {
+    background: $ame-hover;
+}
+
 #np_nerd_stats {
     width: 100%;
     height: 1;
     content-align: center middle;
     text-align: center;
     text-overflow: ellipsis;
-    margin: 0 0 1 0;
 }
 
 #np_time_row {
@@ -550,8 +586,9 @@ NowPlayingView {
 .np_btn {
     width: auto;
     height: 1;
-    padding: 0 1;
-    background: ansi_default;
+    padding: 0;
+    margin: 0 1 0 0;
+    background: $ame-chip;
 }
 
 .np_btn:hover {
@@ -574,29 +611,32 @@ NowPlayingView {
     width: 100%;
     height: 1;
     margin: 1 0 0 0;
-    background: ansi_default;
+    padding: 0 2;
+    background: $ame-panel;
 }
 
 #stats_histogram {
     width: 100%;
     height: 1;
     margin: 0 0 1 0;
-    background: ansi_default;
+    padding: 0 2;
+    background: $ame-panel;
 }
 
 #settings_hint {
     width: 100%;
     height: 1;
     margin: 0 0 1 0;
-    background: ansi_default;
+    padding: 0 2;
+    background: $ame-surface;
 }
 
 /* ------------------------------------------------------------------ */
-/* Help overlay                                                        */
+/* Help & Info overlays (borderless tonal workstation cards)           */
 /* ------------------------------------------------------------------ */
 HelpScreen, SongInfoScreen {
     align: center middle;
-    background: ansi_default;
+    background: $ame-bg 75%;
 }
 
 #help_panel, #song_info_panel {
@@ -606,8 +646,8 @@ HelpScreen, SongInfoScreen {
     max-height: 90%;
     overflow-y: auto;
     scrollbar-size-vertical: 0;
-    background: ansi_default;
-    border: round $ame-border;
+    background: $ame-panel;
+    border: none;
     padding: 1 3;
 }
 
@@ -621,7 +661,7 @@ HelpScreen, SongInfoScreen {
     height: auto;
     max-height: 22;
     scrollbar-size-vertical: 0;
-    background: ansi_default;
+    background: $ame-panel;
 }
 
 #song_info_body {
