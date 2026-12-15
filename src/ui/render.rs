@@ -184,13 +184,12 @@ fn draw_top_frame(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
         LoopMode::LoopOne => "TRACK",
         LoopMode::StopAfterOne => "ONCE",
     };
-    let mut right_spans = Vec::new();
     let mut right_items = vec![
         (ctx_pill, c(t.foreground), None),
         (format!("[Vol: {}%]", st.volume), c(t.foreground), Some(ClickAction::SetVolume)),
         (format!("[XF: {}s]", st.crossfade_seconds), c(if st.crossfade_seconds > 0 { t.accent } else { t.subtext }), Some(ClickAction::CycleCrossfade)),
         (format!("[Repeat: {loop_lbl}]"), c(if st.loop_mode != LoopMode::Off { t.success } else { t.subtext }), Some(ClickAction::CycleLoop)),
-        (format!("[{}·{}]", t.name, t.mode.to_ascii_uppercase()), c(t.success), None),
+        (format!("[{}]", t.name), c(t.success), None),
     ];
     if st.sleep_remaining_s > 0 {
         let m = st.sleep_remaining_s / 60;
@@ -199,29 +198,46 @@ fn draw_top_frame(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
     }
 
     let left_len: usize = left_spans.iter().map(|s| s.content.chars().count()).sum();
-    let right_len: usize = right_items
-        .iter()
-        .map(|(txt, _, _)| txt.chars().count() + 4)
-        .sum();
     let total_w = r0.width as usize;
 
+    // Trim optional items if terminal is narrow so key telemetry never disappears
+    while right_items.len() > 2 {
+        let rlen: usize = right_items
+            .iter()
+            .enumerate()
+            .map(|(i, (txt, _, _))| txt.chars().count() + if i > 0 { 4 } else { 0 })
+            .sum();
+        if left_len + rlen + 3 <= total_w {
+            break;
+        }
+        right_items.remove(0);
+    }
+
+    let right_len: usize = right_items
+        .iter()
+        .enumerate()
+        .map(|(i, (txt, _, _))| txt.chars().count() + if i > 0 { 4 } else { 0 })
+        .sum();
     let mut cur_x = r0.x + left_len as u16;
     if left_len + right_len + 2 <= total_w {
-        let gap = total_w - left_len - right_len;
+        let gap = total_w - left_len - right_len - 1;
         let rule_len = gap.saturating_sub(1);
         left_spans.push(Span::styled(" ", Style::default().bg(bg_c)));
-        left_spans.push(Span::styled(
-            "─".repeat(rule_len),
-            Style::default().fg(c(t.border)).bg(bg_c),
-        ));
-        cur_x += 1 + rule_len as u16;
+        if rule_len > 0 {
+            left_spans.push(Span::styled(
+                "─".repeat(rule_len),
+                Style::default().fg(c(t.border)).bg(bg_c),
+            ));
+        }
+        left_spans.push(Span::styled(" ", Style::default().bg(bg_c)));
+        cur_x += 2 + rule_len as u16;
         for (idx, (txt, col, act_opt)) in right_items.into_iter().enumerate() {
             if idx > 0 {
-                right_spans.push(Span::styled(" ── ", Style::default().fg(c(t.border)).bg(bg_c)));
+                left_spans.push(Span::styled(" ── ", Style::default().fg(c(t.border)).bg(bg_c)));
                 cur_x += 4;
             }
             let w = txt.chars().count() as u16;
-            right_spans.push(Span::styled(
+            left_spans.push(Span::styled(
                 txt,
                 Style::default().fg(col).bg(bg_c).add_modifier(Modifier::BOLD),
             ));
@@ -230,11 +246,10 @@ fn draw_top_frame(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
             }
             cur_x += w;
         }
-        left_spans.extend(right_spans);
     }
     f.render_widget(Paragraph::new(Line::from(left_spans)), r0);
 
-    // Row 1: [F1] Home [F2] Explore ... tabs
+    // Row 1: Compact [F1]..[F9] tabs with clean inverted highlight pill
     let mut tab_spans = vec![Span::styled(" ", Style::default().bg(bg_c))];
     let mut tx = r1.x + 1;
     for (i, &(fkey, label, view_id)) in ViewId::TOP_TABS.iter().enumerate() {
@@ -242,11 +257,7 @@ fn draw_top_frame(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
             || (view_id == ViewId::Explore
                 && matches!(st.active_view, ViewId::MoodDetail | ViewId::Radio | ViewId::PlaylistDetail | ViewId::ArtistDetail))
             || (view_id == ViewId::Library && st.active_view == ViewId::Stats);
-        let txt = if active {
-            format!(" [{fkey}] {label} (Active) ")
-        } else {
-            format!(" [{fkey}] {label} ")
-        };
+        let txt = format!(" [{fkey}] {label} ");
         let w = txt.chars().count() as u16;
         if tx + w > r1.x + r1.width {
             break;
@@ -259,11 +270,11 @@ fn draw_top_frame(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
             txt,
             if active {
                 Style::default()
-                    .fg(c(t.accent))
-                    .bg(c(t.chip))
+                    .fg(c(t.ink))
+                    .bg(c(t.accent))
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(c(t.subtext)).bg(bg_c)
+                Style::default().fg(c(t.subtext)).bg(c(t.chip))
             },
         ));
         push_click(st, Rect::new(tx, r1.y, w, 1), ClickAction::SwitchView(view_id));
@@ -1386,11 +1397,15 @@ fn draw_right_now_playing(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, a
     }
 
     let meta_h = 4u16;
-    let art_h = inner.height.saturating_sub(meta_h + 1);
-    if art_h >= 4 {
-        let side_w = (art_h * 2).min(inner.width.saturating_sub(2)).max(8);
-        let ax = inner.x + inner.width.saturating_sub(side_w) / 2;
-        let art_rect = Rect::new(ax, inner.y, side_w, art_h);
+    let avail_art_h = inner.height.saturating_sub(meta_h + 1);
+    let max_art_w = inner.width.saturating_sub(2);
+    if avail_art_h >= 4 && max_art_w >= 8 {
+        // True 1:1 visual square (terminal cells are ~1:2 aspect ratio, so width = 2 * height)
+        let sq_h = avail_art_h.min(max_art_w / 2).max(4);
+        let sq_w = sq_h * 2;
+        let ax = inner.x + inner.width.saturating_sub(sq_w) / 2;
+        let ay = inner.y + avail_art_h.saturating_sub(sq_h) / 2;
+        let art_rect = Rect::new(ax, ay, sq_w, sq_h);
         if let Some(img) = &st.artwork {
             render_halfblock_art(img, art_rect, f.buffer_mut(), t.panel);
         } else {
@@ -1645,25 +1660,29 @@ fn draw_bottom_transport(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, ar
     } else {
         "Online"
     };
-    let tail_meta = format!(" • {pos_s} / {total_s} [{pct}%] | {codec_meta} | {online_lbl}");
-    let avail_m = r0.width.saturating_sub(16 + tail_meta.chars().count() as u16) as usize;
+    let tail_meta = format!(" • {pos_s} / {total_s} [{pct}%] │ {codec_meta} │ {online_lbl} ");
+    let prefix_w = st_icon.chars().count() + st_lbl.chars().count() + 3;
+    let tail_w = tail_meta.chars().count();
+    let avail_m = (r0.width as usize).saturating_sub(prefix_w + tail_w);
     let clipped_m: String = track_meta.chars().take(avail_m).collect();
+    let used_m = clipped_m.chars().count();
+    let pad_m = (r0.width as usize).saturating_sub(prefix_w + used_m + tail_w);
 
     let row0 = Line::from(vec![
         Span::styled(st_icon, Style::default().fg(c(st_col)).bg(bg_c).add_modifier(Modifier::BOLD)),
         Span::styled(st_lbl, Style::default().fg(c(st_col)).bg(bg_c).add_modifier(Modifier::BOLD)),
-        Span::styled(" | ", Style::default().fg(c(t.border)).bg(bg_c)),
+        Span::styled(" │ ", Style::default().fg(c(t.border)).bg(bg_c)),
         Span::styled(clipped_m, Style::default().fg(c(t.foreground)).bg(bg_c).add_modifier(Modifier::BOLD)),
+        Span::styled(" ".repeat(pad_m), Style::default().bg(bg_c)),
         Span::styled(tail_meta, Style::default().fg(c(t.subtext)).bg(bg_c)),
     ]);
     f.render_widget(Paragraph::new(row0), r0);
 
-    // Row 1: Full-width Seek Bar + [Vol: XX%]
+    // Row 1: Edge-to-edge Seek Bar + [Vol: XX%]
     let left_t = format!(" {pos_s} ");
-    let right_t = format!(" {total_s}  [Vol: {:>2}%] ", st.volume);
-    let bar_w = r1
-        .width
-        .saturating_sub(left_t.len() as u16 + right_t.len() as u16 + 2) as usize;
+    let vol_chip = format!("[Vol:{:>3}%] ", st.volume);
+    let right_t = format!(" {total_s}  {vol_chip}");
+    let bar_w = (r1.width as usize).saturating_sub(left_t.len() + right_t.len());
     let mut r1_spans = vec![Span::styled(left_t.clone(), Style::default().fg(c(t.subtext)).bg(bg_c))];
     let seek_x = r1.x + left_t.len() as u16;
     if bar_w > 4 {
@@ -1690,37 +1709,43 @@ fn draw_bottom_transport(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, ar
         push_click(st, Rect::new(seek_x, r1.y, bar_w as u16, 1), ClickAction::SeekAt);
     }
     r1_spans.push(Span::styled(format!(" {total_s}  "), Style::default().fg(c(t.subtext)).bg(bg_c)));
-    let vol_chip = format!("[Vol: {:>2}%] ", st.volume);
+    let vol_x = r1.x + r1.width.saturating_sub(vol_chip.len() as u16);
     r1_spans.push(Span::styled(
-        vol_chip,
+        vol_chip.clone(),
         Style::default().fg(c(t.foreground)).bg(bg_c).add_modifier(Modifier::BOLD),
     ));
+    push_click(st, Rect::new(vol_x, r1.y, vol_chip.len() as u16, 1), ClickAction::ToggleMute);
     f.render_widget(Paragraph::new(Line::from(r1_spans)), r1);
 
-    // Row 2: Clickable transport hotkeys
+    // Row 2: Compact clickable transport pills
     let btns: [(&str, &str, ClickAction); 10] = [
         ("[Space]", "Play/Pause", ClickAction::TogglePlay),
         ("[p]", "Prev", ClickAction::PrevTrack),
         ("[n]", "Next", ClickAction::NextTrack),
-        ("[s]", "Stop", ClickAction::StopTrack),
         ("[l]", "Repeat", ClickAction::CycleLoop),
-        ("[x]", "Crossfade", ClickAction::CycleCrossfade),
+        ("[x]", "XF", ClickAction::CycleCrossfade),
         ("[E]", "EQ", ClickAction::CycleEq),
         ("[m]", "Mute", ClickAction::ToggleMute),
         ("[/]", "Search", ClickAction::FocusSearch),
-        ("[f]", "Fav ♥", ClickAction::ToggleFav),
+        ("[I]", "Info", ClickAction::OpenSongInfo),
+        ("[f]", "Fav♥", ClickAction::ToggleFav),
     ];
     let mut r2_spans = vec![Span::styled(" ", Style::default().bg(bg_c))];
     let mut bx = r2.x + 1;
-    for (k, lbl, act) in btns {
+    for (idx, (k, lbl, act)) in btns.into_iter().enumerate() {
         let w = (k.chars().count() + 1 + lbl.chars().count()) as u16;
-        if bx + w + 2 > r2.x + r2.width {
+        let sep = if idx > 0 { 2 } else { 0 };
+        if bx + sep + w > r2.x + r2.width {
             break;
         }
+        if idx > 0 {
+            r2_spans.push(Span::styled("  ", Style::default().bg(bg_c)));
+            bx += 2;
+        }
         r2_spans.push(Span::styled(k, Style::default().fg(c(t.accent)).bg(bg_c).add_modifier(Modifier::BOLD)));
-        r2_spans.push(Span::styled(format!(" {lbl}  "), Style::default().fg(c(t.subtext)).bg(bg_c)));
+        r2_spans.push(Span::styled(format!(" {lbl}"), Style::default().fg(c(t.subtext)).bg(bg_c)));
         push_click(st, Rect::new(bx, r2.y, w, 1), act);
-        bx += w + 2;
+        bx += w;
     }
     f.render_widget(Paragraph::new(Line::from(r2_spans)), r2);
 }

@@ -1065,10 +1065,6 @@ async fn handle_mouse(
             }
         }
         ClickAction::TogglePlay => player.toggle_pause().await,
-        ClickAction::StopTrack => {
-            player.stop().await;
-            ui.notify("stopped");
-        }
         ClickAction::PrevTrack => player.prev_track().await,
         ClickAction::NextTrack => player.next_track().await,
         ClickAction::ToggleMute => {

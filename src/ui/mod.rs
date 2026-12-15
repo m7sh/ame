@@ -35,13 +35,13 @@ impl ViewId {
     pub const TOP_TABS: [(&'static str, &'static str, ViewId); 9] = [
         ("F1", "Home", ViewId::Home),
         ("F2", "Explore", ViewId::Explore),
-        ("F3", "Search & Explore", ViewId::Search),
-        ("F4", "Your Library", ViewId::Library),
+        ("F3", "Search", ViewId::Search),
+        ("F4", "Library", ViewId::Library),
         ("F5", "Queue", ViewId::Queue),
         ("F6", "Lyrics", ViewId::Lyrics),
-        ("F7", "Spectrum", ViewId::NowPlaying),
-        ("F8", "Equalizer", ViewId::Equalizer),
-        ("F9", "Settings", ViewId::Settings),
+        ("F7", "Dossier", ViewId::NowPlaying),
+        ("F8", "EQ", ViewId::Equalizer),
+        ("F9", "Prefs", ViewId::Settings),
     ];
 }
 
@@ -65,7 +65,6 @@ pub enum ClickAction {
     SubTab(usize),
     SwitchViewTab(ViewId, usize),
     TogglePlay,
-    StopTrack,
     PrevTrack,
     NextTrack,
     ToggleMute,
