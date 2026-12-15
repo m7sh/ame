@@ -83,6 +83,29 @@ pub struct ThemeColors {
     pub ink: (u8, u8, u8),
 }
 
+pub fn beatline_theme() -> ThemeColors {
+    ThemeColors {
+        name: "Beatline".to_string(),
+        mode: "dark".to_string(),
+        background: (0x10, 0x12, 0x15),
+        panel: (0x15, 0x18, 0x1c),
+        surface: (0x1c, 0x20, 0x26),
+        hover: (0x26, 0x2b, 0x33),
+        chip: (0x23, 0x27, 0x2e),
+        border: (0x54, 0x59, 0x62),
+        foreground: (0xe8, 0xe4, 0xd8),
+        muted: (0x82, 0x87, 0x92),
+        subtext: (0xbc, 0xb7, 0xa8),
+        accent: (0xf0, 0xb9, 0x49),
+        primary: (0xf0, 0xb9, 0x49),
+        secondary: (0xe8, 0xd8, 0xaa),
+        success: (0x9e, 0xd6, 0x70),
+        warning: (0xf0, 0xb9, 0x49),
+        danger: (0xe0, 0x6c, 0x75),
+        ink: (0x11, 0x13, 0x16),
+    }
+}
+
 pub fn oxide_theme() -> ThemeColors {
     ThemeColors {
         name: "Oxide 26".to_string(),
@@ -150,16 +173,16 @@ impl ThemeManager {
             }
         }
         let valid_mode = match mode {
-            "omarchy" | "walzer" | "oxide" => mode.to_string(),
-            _ => "oxide".to_string(),
+            "beatline" | "omarchy" | "walzer" | "oxide" => mode.to_string(),
+            _ => "beatline".to_string(),
         };
         let mut mgr = Self {
             theme_mode: valid_mode,
             state_dir,
             colors_toml,
             last_mtime: None,
-            base_theme: oxide_theme(),
-            current_theme: oxide_theme(),
+            base_theme: beatline_theme(),
+            current_theme: beatline_theme(),
         };
         mgr.base_theme = mgr.load_theme();
         mgr.current_theme = mgr.base_theme.clone();
@@ -168,8 +191,8 @@ impl ThemeManager {
 
     pub fn set_mode(&mut self, mode: &str) -> &ThemeColors {
         self.theme_mode = match mode {
-            "omarchy" | "walzer" | "oxide" => mode.to_string(),
-            _ => "oxide".to_string(),
+            "beatline" | "omarchy" | "walzer" | "oxide" => mode.to_string(),
+            _ => "beatline".to_string(),
         };
         self.base_theme = self.load_theme();
         self.current_theme = self.base_theme.clone();
@@ -178,9 +201,10 @@ impl ThemeManager {
 
     pub fn cycle_mode(&mut self) -> &ThemeColors {
         let next = match self.theme_mode.as_str() {
+            "beatline" => "oxide",
             "oxide" => "omarchy",
             "omarchy" => "walzer",
-            _ => "oxide",
+            _ => "beatline",
         };
         self.set_mode(next)
     }
@@ -199,6 +223,9 @@ impl ThemeManager {
     }
 
     pub fn load_theme(&mut self) -> ThemeColors {
+        if self.theme_mode == "beatline" {
+            return beatline_theme();
+        }
         if self.theme_mode == "oxide" {
             return oxide_theme();
         }

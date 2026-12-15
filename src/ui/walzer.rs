@@ -169,6 +169,8 @@ pub struct AnimState {
     pub ridgeline: VecDeque<Vec<f32>>,
     pub peak_level: f32,
     pub peak_hold: f32,
+    pub vu_l_db: f32,
+    pub vu_r_db: f32,
     pub phase: f32,
     pub latest_bands: Vec<f32>,
     pub energy: f32,
@@ -193,6 +195,8 @@ impl Default for AnimState {
             ridgeline,
             peak_level: 0.0,
             peak_hold: 0.0,
+            vu_l_db: -60.0,
+            vu_r_db: -60.0,
             phase: 0.0,
             latest_bands: Vec::new(),
             energy: 0.0,
@@ -220,6 +224,19 @@ impl AnimState {
         self.peak_hold = self.peak_level.max(self.peak_hold * 0.94);
         self.energy = bands.iter().sum::<f32>() / bands.len() as f32;
         self.latest_bands = bands;
+    }
+
+    pub fn push_levels(&mut self, left_db: f32, right_db: f32) {
+        self.vu_l_db = if left_db > self.vu_l_db {
+            self.vu_l_db * 0.25 + left_db * 0.75
+        } else {
+            self.vu_l_db * 0.72 + left_db * 0.28
+        };
+        self.vu_r_db = if right_db > self.vu_r_db {
+            self.vu_r_db * 0.25 + right_db * 0.75
+        } else {
+            self.vu_r_db * 0.72 + right_db * 0.28
+        };
     }
 
     pub fn tick(&mut self, is_playing: bool, is_paused: bool, pos: f64, dur: f64, speed: f64) {

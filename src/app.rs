@@ -16,7 +16,7 @@ use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
 use crate::audio_cache::AudioCache;
-use crate::equalizer::get_eq_preset;
+use crate::equalizer::{EQ_PRESETS, get_eq_preset};
 use crate::integrations::{ListenBrainzClient, update_discord_presence};
 use crate::lyrics::{LyricsManager, active_lyric_index, active_word_index};
 use crate::models::{Album, Artist, Category, LyricsResult, Playlist, SongInfo, Track};
@@ -246,6 +246,13 @@ pub async fn run_app() -> anyhow::Result<()> {
                                 ui.anim.push_bands(bands);
                             } else {
                                 ui.anim.latest_bands.clear();
+                            }
+                        }
+                        PlayerEvent::Levels { left_db, right_db } => {
+                            if ui.is_playing && !ui.is_paused {
+                                ui.anim.push_levels(left_db, right_db);
+                            } else {
+                                ui.anim.push_levels(-60.0, -60.0);
                             }
                         }
                         PlayerEvent::TrackChanged(tr_opt, qual) => {
@@ -719,13 +726,78 @@ async fn handle_key(
                 ui.anim.latest_bands.clear();
             }
         }
-        KeyCode::Char('w') | KeyCode::Char('m') => {
+        KeyCode::F(1) => {
+            ui.center_focus_recs = false;
+            ui.switch_view(ViewId::Home);
+        }
+        KeyCode::F(2) => {
+            ui.center_focus_recs = false;
+            ui.switch_view(ViewId::Explore);
+            if !ui.explore_loaded && !ui.explore_loading {
+                ui.explore_loading = true;
+                let y = ytm.clone();
+                let txc = tx.clone();
+                tokio::spawn(async move {
+                    let _ = txc.send(BgMsg::ExploreLoaded(y.get_explore().await.map_err(|e| e.to_string())));
+                });
+            }
+        }
+        KeyCode::F(3) => {
+            ui.center_focus_recs = false;
+            ui.switch_view(ViewId::Search);
+        }
+        KeyCode::F(4) => {
+            ui.center_focus_recs = false;
+            ui.favourites = fav_store.all();
+            ui.switch_view(ViewId::Library);
+        }
+        KeyCode::F(5) => {
+            ui.center_focus_recs = false;
+            ui.switch_view(ViewId::Queue);
+        }
+        KeyCode::F(6) => {
+            ui.center_focus_recs = false;
+            ui.switch_view(ViewId::Lyrics);
+        }
+        KeyCode::F(7) | KeyCode::Char('w') => {
             if ui.active_view == ViewId::NowPlaying {
                 let prev = ui.prev_browse_view;
                 ui.switch_view(prev);
             } else {
                 ui.switch_view(ViewId::NowPlaying);
             }
+        }
+        KeyCode::F(8) => {
+            ui.center_focus_recs = false;
+            ui.switch_view(ViewId::Equalizer);
+        }
+        KeyCode::F(9) => {
+            ui.center_focus_recs = false;
+            ui.switch_view(ViewId::Settings);
+        }
+        KeyCode::Tab => {
+            if matches!(
+                ui.active_view,
+                ViewId::Search | ViewId::Home | ViewId::PlaylistDetail | ViewId::Radio | ViewId::Queue
+            ) && !ui.recommendation_tracks().is_empty()
+            {
+                ui.center_focus_recs = !ui.center_focus_recs;
+            }
+        }
+        KeyCode::Char('m') => {
+            if ui.volume > 0 {
+                ui.pre_mute_volume = Some(ui.volume);
+                player.set_volume(0).await;
+                ui.notify("muted");
+            } else {
+                let restore = ui.pre_mute_volume.take().unwrap_or(80);
+                player.set_volume(restore).await;
+                ui.notify(format!("volume · {restore}%"));
+            }
+        }
+        KeyCode::Char('s') if ui.active_view != ViewId::Home && ui.active_view != ViewId::Search => {
+            player.stop().await;
+            ui.notify("stopped");
         }
         KeyCode::Esc => {
             if ui.active_view == ViewId::NowPlaying {
@@ -802,15 +874,26 @@ async fn handle_key(
             }
         }
         KeyCode::Char('j') | KeyCode::Down => {
-            let len = ui.active_list_len();
-            if len > 0 {
-                let cur = ui.current_cursor();
-                ui.set_cursor((cur + 1).min(len - 1));
+            if ui.center_focus_recs {
+                let len = ui.recommendation_tracks().len();
+                if len > 0 {
+                    ui.rec_cursor = (ui.rec_cursor + 1).min(len - 1);
+                }
+            } else {
+                let len = ui.active_list_len();
+                if len > 0 {
+                    let cur = ui.current_cursor();
+                    ui.set_cursor((cur + 1).min(len - 1));
+                }
             }
         }
         KeyCode::Char('k') | KeyCode::Up => {
-            let cur = ui.current_cursor();
-            ui.set_cursor(cur.saturating_sub(1));
+            if ui.center_focus_recs {
+                ui.rec_cursor = ui.rec_cursor.saturating_sub(1);
+            } else {
+                let cur = ui.current_cursor();
+                ui.set_cursor(cur.saturating_sub(1));
+            }
         }
         KeyCode::Char('J') => {
             if ui.active_view == ViewId::Queue {
@@ -939,6 +1022,7 @@ async fn handle_mouse(
 
     match target.action {
         ClickAction::SwitchView(v) => {
+            ui.center_focus_recs = false;
             if v == ViewId::Explore && !ui.explore_loaded && !ui.explore_loading {
                 ui.explore_loading = true;
                 let y = ytm.clone();
@@ -949,10 +1033,31 @@ async fn handle_mouse(
             } else if v == ViewId::Stats {
                 let p = match ui.stats_period { 1 => "today", 2 => "all", _ => "month" };
                 ui.stats_summary = stats_store.summary(p);
+            } else if v == ViewId::Library {
+                ui.favourites = fav_store.all();
             }
             ui.switch_view(v);
         }
+        ClickAction::SwitchViewTab(v, sub) => {
+            ui.center_focus_recs = false;
+            if v == ViewId::Explore && !ui.explore_loaded && !ui.explore_loading {
+                ui.explore_loading = true;
+                let y = ytm.clone();
+                let txc = tx.clone();
+                tokio::spawn(async move {
+                    let _ = txc.send(BgMsg::ExploreLoaded(y.get_explore().await.map_err(|e| e.to_string())));
+                });
+            } else if v == ViewId::Stats {
+                let p = match ui.stats_period { 1 => "today", 2 => "all", _ => "month" };
+                ui.stats_summary = stats_store.summary(p);
+            } else if v == ViewId::Library {
+                ui.favourites = fav_store.all();
+            }
+            ui.switch_view(v);
+            ui.set_subtab(sub);
+        }
         ClickAction::SubTab(idx) => {
+            ui.center_focus_recs = false;
             ui.set_subtab(idx);
             if ui.active_view == ViewId::Stats {
                 let p = match ui.stats_period { 1 => "today", 2 => "all", _ => "month" };
@@ -960,8 +1065,23 @@ async fn handle_mouse(
             }
         }
         ClickAction::TogglePlay => player.toggle_pause().await,
+        ClickAction::StopTrack => {
+            player.stop().await;
+            ui.notify("stopped");
+        }
         ClickAction::PrevTrack => player.prev_track().await,
         ClickAction::NextTrack => player.next_track().await,
+        ClickAction::ToggleMute => {
+            if ui.volume > 0 {
+                ui.pre_mute_volume = Some(ui.volume);
+                player.set_volume(0).await;
+                ui.notify("muted");
+            } else {
+                let restore = ui.pre_mute_volume.take().unwrap_or(80);
+                player.set_volume(restore).await;
+                ui.notify(format!("volume · {restore}%"));
+            }
+        }
         ClickAction::ToggleFav => {
             if let Some(tr) = ui.current_track.clone() {
                 let added = fav_store.toggle(&tr);
@@ -984,15 +1104,15 @@ async fn handle_mouse(
         ClickAction::CycleEq => {
             player.cycle_eq().await;
         }
+        ClickAction::SelectEqPreset(idx) => {
+            if let Some(p) = EQ_PRESETS.get(idx) {
+                ui.eq_cursor = idx;
+                player.set_eq_preset_id(p.id).await;
+                ui.notify(format!("eq · {}", p.label));
+            }
+        }
         ClickAction::ToggleSkipSilence => {
             player.toggle_skip_silence().await;
-        }
-        ClickAction::ToggleSidePanel(mode) => {
-            ui.side_panel = if ui.side_panel == mode {
-                SidePanelMode::None
-            } else {
-                mode
-            };
         }
         ClickAction::ToggleTint => {
             ui.dynamic_tint = !ui.dynamic_tint;
@@ -1017,13 +1137,23 @@ async fn handle_mouse(
             let vol = (frac * 100.0).round().clamp(0.0, 100.0) as u8;
             player.set_volume(vol).await;
         }
-        ClickAction::JumpQueue(idx) => player.play_from_queue(idx).await,
         ClickAction::SeekToSec(sec) => player.seek_to(sec).await,
         ClickAction::SelectTableRow(idx) => {
+            ui.center_focus_recs = false;
             ui.set_cursor(idx);
             activate_selected_row(
                 ui, player, ytm, tx, settings_store, fav_store, theme_mgr,
             ).await;
+        }
+        ClickAction::SelectRecRow(idx) => {
+            ui.center_focus_recs = true;
+            ui.rec_cursor = idx;
+            let recs = ui.recommendation_tracks().to_vec();
+            if idx < recs.len() {
+                let tr = recs[idx].clone();
+                let rest: Vec<Track> = recs.into_iter().skip(idx + 1).collect();
+                player.play_with_queue(tr, rest).await;
+            }
         }
         ClickAction::CloseModal => ui.modal = ModalMode::None,
         ClickAction::FocusSearch => ui.search_focused = true,
@@ -1041,7 +1171,26 @@ async fn activate_selected_row(
     _fav_store: &mut FavouritesStore,
     theme_mgr: &mut ThemeManager,
 ) {
+    if ui.center_focus_recs {
+        let recs = ui.recommendation_tracks().to_vec();
+        let rcur = ui.rec_cursor;
+        if rcur < recs.len() {
+            let tr = recs[rcur].clone();
+            let rest: Vec<Track> = recs.into_iter().skip(rcur + 1).collect();
+            player.play_with_queue(tr, rest).await;
+        }
+        return;
+    }
+
     let cur = ui.current_cursor();
+
+    if ui.active_view == ViewId::Equalizer {
+        if let Some(p) = EQ_PRESETS.get(cur) {
+            player.set_eq_preset_id(p.id).await;
+            ui.notify(format!("eq · {}", p.label));
+        }
+        return;
+    }
 
     if ui.active_view == ViewId::Settings {
         match cur {

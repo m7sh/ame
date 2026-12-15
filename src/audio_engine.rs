@@ -130,6 +130,7 @@ pub enum AudioEvent {
     Ended { deck_id: usize },
     Error { deck_id: usize, message: String },
     Spectrum(Vec<f32>),
+    Levels { left_db: f32, right_db: f32 },
 }
 
 #[derive(Debug, Clone)]
@@ -788,6 +789,9 @@ struct SharedMixer {
     crossfade: CrossfadeState,
     fft_ring: Vec<f32>,
     fft_write_idx: usize,
+    sq_sum_l: f64,
+    sq_sum_r: f64,
+    meter_samples: u64,
 }
 
 impl SharedMixer {
@@ -805,7 +809,28 @@ impl SharedMixer {
             crossfade: CrossfadeState::default(),
             fft_ring: vec![0.0; FFT_SIZE],
             fft_write_idx: 0,
+            sq_sum_l: 0.0,
+            sq_sum_r: 0.0,
+            meter_samples: 0,
         }
+    }
+
+    fn take_stereo_db(&mut self) -> (f32, f32) {
+        if self.paused || self.meter_samples == 0 {
+            self.sq_sum_l = 0.0;
+            self.sq_sum_r = 0.0;
+            self.meter_samples = 0;
+            return (-60.0, -60.0);
+        }
+        let n = self.meter_samples as f64;
+        let rms_l = (self.sq_sum_l / n).sqrt().max(1e-4);
+        let rms_r = (self.sq_sum_r / n).sqrt().max(1e-4);
+        self.sq_sum_l = 0.0;
+        self.sq_sum_r = 0.0;
+        self.meter_samples = 0;
+        let db_l = (20.0 * rms_l.log10()).clamp(-60.0, 0.0) as f32;
+        let db_r = (20.0 * rms_r.log10()).clamp(-60.0, 0.0) as f32;
+        (db_l, db_r)
     }
 
     #[inline]
@@ -898,6 +923,9 @@ impl SharedMixer {
             }
 
             self.push_fft_mono((l + r) * 0.5);
+            self.sq_sum_l += (l as f64) * (l as f64);
+            self.sq_sum_r += (r as f64) * (r as f64);
+            self.meter_samples += 1;
 
             let base = f * out_channels;
             if out_channels == 1 {
@@ -1046,17 +1074,19 @@ impl AudioEngine {
 
                 while !shutdown.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_millis(33));
-                    let (active_deck, paused, buf_states, pos, dur, ended) = {
-                        let mx = mixer.lock().unwrap();
+                    let (active_deck, paused, buf_states, pos, dur, ended, (l_db, r_db)) = {
+                        let mut mx = mixer.lock().unwrap();
                         mx.snapshot_fft(&mut fft_scratch);
                         let d = mx.active_deck;
-                        let deck = &mx.decks[d];
+                        let deck_pos = mx.decks[d].pos_secs();
+                        let deck_dur = mx.decks[d].duration_secs;
                         let buf = [mx.decks[0].buffering, mx.decks[1].buffering];
-                        let eof = deck.active
-                            && deck.eof_reached
-                            && deck.eof_emitted
-                            && deck.available_frames() < 2;
-                        (d, mx.paused, buf, deck.pos_secs(), deck.duration_secs, eof)
+                        let eof = mx.decks[d].active
+                            && mx.decks[d].eof_reached
+                            && mx.decks[d].eof_emitted
+                            && mx.decks[d].available_frames() < 2;
+                        let levels = mx.take_stereo_db();
+                        (d, mx.paused, buf, deck_pos, deck_dur, eof, levels)
                     };
 
                     for i in 0..2 {
@@ -1084,6 +1114,10 @@ impl AudioEngine {
                         analyzer.compute_bands(&fft_scratch)
                     };
                     let _ = ev_tx.send(AudioEvent::Spectrum(bars));
+                    let _ = ev_tx.send(AudioEvent::Levels {
+                        left_db: l_db,
+                        right_db: r_db,
+                    });
 
                     if last_pos_emit.elapsed() >= Duration::from_millis(160) {
                         last_pos_emit = Instant::now();

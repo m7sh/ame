@@ -24,22 +24,24 @@ pub enum ViewId {
     Search,
     Library,
     Queue,
+    Lyrics,
     NowPlaying,
+    Equalizer,
     Stats,
     Settings,
 }
 
 impl ViewId {
-    pub const TOP_TABS: [(char, &'static str, ViewId); 9] = [
-        ('h', "home", ViewId::Home),
-        ('e', "explore", ViewId::Explore),
-        ('s', "search", ViewId::Search),
-        ('r', "radio", ViewId::Radio),
-        ('F', "library", ViewId::Library),
-        ('q', "queue", ViewId::Queue),
-        ('w', "window", ViewId::NowPlaying),
-        ('Y', "stats", ViewId::Stats),
-        (',', "prefs", ViewId::Settings),
+    pub const TOP_TABS: [(&'static str, &'static str, ViewId); 9] = [
+        ("F1", "Home", ViewId::Home),
+        ("F2", "Explore", ViewId::Explore),
+        ("F3", "Search & Explore", ViewId::Search),
+        ("F4", "Your Library", ViewId::Library),
+        ("F5", "Queue", ViewId::Queue),
+        ("F6", "Lyrics", ViewId::Lyrics),
+        ("F7", "Spectrum", ViewId::NowPlaying),
+        ("F8", "Equalizer", ViewId::Equalizer),
+        ("F9", "Settings", ViewId::Settings),
     ];
 }
 
@@ -61,17 +63,20 @@ pub enum ModalMode {
 pub enum ClickAction {
     SwitchView(ViewId),
     SubTab(usize),
+    SwitchViewTab(ViewId, usize),
     TogglePlay,
+    StopTrack,
     PrevTrack,
     NextTrack,
+    ToggleMute,
     ToggleFav,
     CycleLoop,
     CycleCrossfade,
     ToggleLoudness,
     CycleSpeed,
     CycleEq,
+    SelectEqPreset(usize),
     ToggleSkipSilence,
-    ToggleSidePanel(SidePanelMode),
     ToggleTint,
     MaximizeNowPlaying,
     MinimizeNowPlaying,
@@ -80,8 +85,8 @@ pub enum ClickAction {
     OpenSongInfo,
     SeekAt,
     SetVolume,
-    JumpQueue(usize),
     SelectTableRow(usize),
+    SelectRecRow(usize),
     SeekToSec(f64),
     CloseModal,
     FocusSearch,
@@ -159,6 +164,10 @@ pub struct UiAppState {
     pub stats_summary: StatsSummary,
     pub settings: AppSettings,
     pub settings_cursor: usize,
+    pub eq_cursor: usize,
+    pub rec_cursor: usize,
+    pub center_focus_recs: bool,
+    pub pre_mute_volume: Option<u8>,
 
     // Cursor indices per view
     pub cursors: HashMap<(ViewId, usize), usize>,
@@ -255,6 +264,10 @@ impl UiAppState {
             skip_silence: settings.skip_silence,
             settings,
             settings_cursor: 0,
+            eq_cursor: 0,
+            rec_cursor: 0,
+            center_focus_recs: false,
+            pre_mute_volume: None,
             cursors: HashMap::new(),
             current_track: None,
             current_stream: None,
@@ -312,6 +325,9 @@ impl UiAppState {
         if self.active_view == ViewId::Settings {
             return self.settings_cursor;
         }
+        if self.active_view == ViewId::Equalizer {
+            return self.eq_cursor;
+        }
         *self
             .cursors
             .get(&(self.active_view, self.active_subtab()))
@@ -321,6 +337,8 @@ impl UiAppState {
     pub fn set_cursor(&mut self, val: usize) {
         if self.active_view == ViewId::Settings {
             self.settings_cursor = val;
+        } else if self.active_view == ViewId::Equalizer {
+            self.eq_cursor = val;
         } else {
             self.cursors
                 .insert((self.active_view, self.active_subtab()), val);
@@ -359,9 +377,21 @@ impl UiAppState {
                 _ => self.stats_summary.top_artists.len(),
             },
             ViewId::Queue => self.queue.len(),
+            ViewId::Lyrics => self.lyrics.lines.len(),
+            ViewId::Equalizer => crate::equalizer::EQ_PRESETS.len(),
             ViewId::Stats => self.stats_summary.top_tracks.len(),
             ViewId::Settings => 14,
             ViewId::NowPlaying => 0,
+        }
+    }
+
+    pub fn recommendation_tracks(&self) -> &[Track] {
+        if !self.radio_tracks.is_empty() {
+            &self.radio_tracks
+        } else if !self.home_recs.is_empty() {
+            &self.home_recs
+        } else {
+            &self.home_trending
         }
     }
 

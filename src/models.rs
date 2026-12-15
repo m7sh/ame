@@ -206,7 +206,7 @@ impl Default for AppSettings {
             dynamic_art_tint: true,
             show_sidebar: true,
             visualizer_enabled: true,
-            theme_mode: "oxide".to_string(),
+            theme_mode: "beatline".to_string(),
             discord_rpc: true,
             mpris_enabled: true,
             scrobble_enabled: true,

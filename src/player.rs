@@ -25,6 +25,7 @@ pub enum PlayerEvent {
         duration: f64,
     },
     Spectrum(Vec<f32>),
+    Levels { left_db: f32, right_db: f32 },
     QueueChanged(Vec<Track>),
     VolumeChanged(u8),
     CrossfadeChanged(u64),
@@ -127,6 +128,9 @@ impl RustPlayer {
         match ev {
             AudioEvent::Spectrum(bands) => {
                 let _ = self.tx_ev.send(PlayerEvent::Spectrum(bands));
+            }
+            AudioEvent::Levels { left_db, right_db } => {
+                let _ = self.tx_ev.send(PlayerEvent::Levels { left_db, right_db });
             }
             AudioEvent::Buffering { deck_id, active } => {
                 if deck_id != self.active_deck.load(Ordering::Relaxed) {
@@ -685,6 +689,17 @@ impl RustPlayer {
         self.engine.set_eq(&next);
         let _ = self.tx_ev.send(PlayerEvent::EqChanged(next.clone()));
         next
+    }
+
+    pub async fn set_eq_preset_id(&self, id: &str) -> String {
+        let valid = crate::equalizer::get_eq_preset(id).id.to_string();
+        {
+            let mut st = self.state.lock().await;
+            st.eq_preset = valid.clone();
+        }
+        self.engine.set_eq(&valid);
+        let _ = self.tx_ev.send(PlayerEvent::EqChanged(valid.clone()));
+        valid
     }
 
     pub async fn toggle_loudness(&self) -> bool {

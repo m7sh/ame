@@ -73,7 +73,7 @@ mod tests {
         AppSettings, ArtistStat, LoopMode, SongCredit, SongInfo, StatsSummary, Track, TrackStat,
         format_seconds, parse_duration_str,
     };
-    use crate::theme::{ThemeManager, oxide_theme, walzer_theme};
+    use crate::theme::{ThemeManager, beatline_theme, oxide_theme, walzer_theme};
     use crate::ui::render::draw_ui;
     use crate::ui::{ModalMode, SidePanelMode, UiAppState, ViewId};
 
@@ -84,78 +84,90 @@ mod tests {
         st.active_view = ViewId::NowPlaying;
         st.current_track = Some(Track {
             id: "t1".into(),
-            title: "Unit 01 Dossier".into(),
-            artist: "CBRPNKD".into(),
-            album: "Oxide 26".into(),
-            duration: "03:00".into(),
-            duration_seconds: 180,
+            title: "Resonance".into(),
+            artist: "HOME".into(),
+            album: "Odyssey".into(),
+            duration: "03:32".into(),
+            duration_seconds: 212,
             ..Default::default()
         });
         st.is_playing = true;
         st.pos = 24.5;
-        st.duration = 180.0;
-        st.anim.tick(true, false, 24.5, 180.0, 1.0);
+        st.duration = 212.0;
+        st.anim.tick(true, false, 24.5, 212.0, 1.0);
+        st.anim.push_levels(-2.4, -3.1);
 
-        let backend = TestBackend::new(140, 40);
+        let backend = TestBackend::new(150, 42);
         let mut term = Terminal::new(backend).unwrap();
-        let tm = ThemeManager::new("oxide");
+        let tm = ThemeManager::new("beatline");
         term.draw(|f| draw_ui(f, &mut st, &tm.current_theme)).unwrap();
 
         let buf = term.backend().buffer();
         let text: String = buf
             .content()
-            .chunks(140)
+            .chunks(150)
             .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
         assert!(text.contains("TAPE DECK"));
         assert!(text.contains("SIGNAL · CH 01"));
         assert!(text.contains("03 · ARRANGEMENT"));
-        assert!(!text.contains("┌─ LYRICS")); // side panel closed by default until L is pressed!
-        assert!(!text.contains("no lyrics found"));
-
-        st.side_panel = SidePanelMode::Lyrics;
-        term.draw(|f| draw_ui(f, &mut st, &tm.current_theme)).unwrap();
-        let open_text: String = term
-            .backend()
-            .buffer()
-            .content()
-            .chunks(140)
-            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(open_text.contains("┌─ LYRICS"));
+        assert!(text.contains("VU Meters"));
+        assert!(text.contains("Live Spectrum Visualizer"));
+        assert!(!text.contains("Fetching synced lyrics"));
     }
 
     #[test]
-    fn test_revamped_player_bar_renders_cleanly() {
+    fn test_revamped_player_bar_and_3pane_chrome_renders_cleanly() {
         let mut st = UiAppState::new(AppSettings::default());
-        st.active_view = ViewId::Home;
-        st.current_track = Some(Track {
+        st.active_view = ViewId::Search;
+        st.search_query = "synthwave".into();
+        let tr = Track {
             id: "t1".into(),
-            title: "Neon Tide".into(),
-            artist: "Walzer".into(),
-            duration_seconds: 120,
+            title: "Resonance".into(),
+            artist: "HOME".into(),
+            album: "Odyssey".into(),
+            duration: "03:32".into(),
+            duration_seconds: 212,
             ..Default::default()
-        });
+        };
+        st.search_songs = vec![tr.clone()];
+        st.home_recs = vec![Track {
+            id: "t2".into(),
+            title: "Tech Noir".into(),
+            artist: "Gunship".into(),
+            album: "Gunship".into(),
+            duration: "04:57".into(),
+            duration_seconds: 297,
+            ..Default::default()
+        }];
+        st.current_track = Some(tr);
         st.is_playing = true;
-        st.pos = 15.25;
-        st.duration = 120.0;
+        st.pos = 102.0;
+        st.duration = 212.0;
 
-        let backend = TestBackend::new(110, 32);
+        let backend = TestBackend::new(150, 42);
         let mut term = Terminal::new(backend).unwrap();
-        let tm = ThemeManager::new("oxide");
+        let tm = ThemeManager::new("beatline");
         term.draw(|f| draw_ui(f, &mut st, &tm.current_theme)).unwrap();
 
         let buf = term.backend().buffer();
         let text: String = buf
             .content()
-            .chunks(110)
+            .chunks(150)
             .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(text.contains("↗ DOSSIER"));
-        assert!(text.contains("LIVE"));
+        assert!(text.contains("AME v3.0.0"));
+        assert!(text.contains("Search & Discover"));
+        assert!(text.contains("Your Library"));
+        assert!(text.contains("SEARCH RESULTS: Tracks"));
+        assert!(text.contains("EXPLORE RECOMMENDATIONS"));
+        assert!(text.contains("Now Playing"));
+        assert!(text.contains("VU Meters"));
+        assert!(text.contains("Live Spectrum Visualizer"));
+        assert!(text.contains("STREAMING"));
+        assert!(text.contains("[F1] Home"));
     }
 
     #[test]
@@ -195,6 +207,7 @@ mod tests {
             .unwrap();
         assert!(bands[peak_band] > 0.35);
 
+        assert_eq!(beatline_theme().name, "Beatline");
         assert_eq!(oxide_theme().name, "Oxide 26");
         assert_eq!(walzer_theme().name, "Walzer");
     }
@@ -235,15 +248,15 @@ mod tests {
             hourly_seconds: [120.0; 24],
         };
 
-        let tm = ThemeManager::new("oxide");
+        let tm = ThemeManager::new("beatline");
         let render_view = |st: &mut UiAppState| -> String {
-            let backend = TestBackend::new(128, 36);
+            let backend = TestBackend::new(140, 38);
             let mut term = Terminal::new(backend).unwrap();
             term.draw(|f| draw_ui(f, st, &tm.current_theme)).unwrap();
             term.backend()
                 .buffer()
                 .content()
-                .chunks(128)
+                .chunks(140)
                 .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -254,16 +267,19 @@ mod tests {
         assert!(home_txt.contains("Copper Signal"));
         assert!(home_txt.contains("♥"));
 
+        st.active_view = ViewId::Equalizer;
+        let eq_txt = render_view(&mut st);
+        assert!(eq_txt.contains("ACTIVE PRESET"));
+        assert!(eq_txt.contains("60Hz"));
+
         st.active_view = ViewId::Stats;
         let stats_txt = render_view(&mut st);
-        assert!(stats_txt.contains("REPLAY STATS"));
         assert!(stats_txt.contains("TOP ARTISTS"));
         assert!(stats_txt.contains("MONTH"));
 
         st.active_view = ViewId::Settings;
         let cfg_txt = render_view(&mut st);
-        assert!(cfg_txt.contains("7-BAND EQ"));
-        assert!(cfg_txt.contains("IN-PROCESS RUST"));
+        assert!(cfg_txt.contains("SYSTEM & DSP CONTROLS"));
 
         st.song_info = Some(SongInfo {
             album: "Oxide MK-IV".into(),
@@ -286,7 +302,7 @@ mod tests {
 
         st.modal = ModalMode::Help;
         let help_txt = render_view(&mut st);
-        assert!(help_txt.contains("BUILT-IN RUST AUDIO ENGINE"));
+        assert!(help_txt.contains("KEYBINDINGS"));
     }
 
     #[test]
