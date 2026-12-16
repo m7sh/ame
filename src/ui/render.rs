@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Row, Table, TableState};
 
 use crate::equalizer::{EQ_BANDS_HZ, EQ_PRESETS, get_eq_preset};
-use crate::models::{LoopMode, Track, format_seconds};
+use crate::models::{LoopMode, format_seconds};
 use crate::theme::{ThemeColors, lerp_rgb, rgb};
 use crate::ui::walzer::{ImageProtocol, render_halfblock_art};
 use crate::ui::{ClickAction, ClickTarget, FocusPane, ModalMode, UiAppState, ViewId};
@@ -1147,7 +1147,7 @@ fn draw_recommendations_split(f: &mut Frame, st: &mut UiAppState, t: &ThemeColor
     );
 
     let tbl_area = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), area.height.saturating_sub(1));
-    let recs: Vec<Track> = st.recommendation_tracks().to_vec();
+    let recs = st.recommendation_tracks();
     let total = recs.len();
     let sel = st.rec_cursor.min(total.saturating_sub(1));
     let cur_id = st.current_track.as_ref().map(|tr| tr.id.as_str()).unwrap_or("");

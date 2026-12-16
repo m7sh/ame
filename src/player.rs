@@ -24,8 +24,11 @@ pub enum PlayerEvent {
         pos: f64,
         duration: f64,
     },
-    Spectrum(Vec<f32>),
-    Levels { left_db: f32, right_db: f32 },
+    Meter {
+        bands: Vec<f32>,
+        left_db: f32,
+        right_db: f32,
+    },
     QueueChanged(Vec<Track>),
     VolumeChanged(u8),
     CrossfadeChanged(u64),
@@ -95,9 +98,17 @@ pub struct RustPlayer {
 }
 
 impl RustPlayer {
-    pub fn new(resolver: StreamResolver, tx_ev: mpsc::UnboundedSender<PlayerEvent>) -> Self {
+    pub fn new(
+        resolver: StreamResolver,
+        http: reqwest::Client,
+        tx_ev: mpsc::UnboundedSender<PlayerEvent>,
+    ) -> Self {
         let (tx_audio, mut rx_audio) = mpsc::unbounded_channel::<AudioEvent>();
-        let engine = Arc::new(AudioEngine::new(tx_audio));
+        let engine = Arc::new(AudioEngine::new(
+            tx_audio,
+            http,
+            tokio::runtime::Handle::current(),
+        ));
         let state = Arc::new(Mutex::new(PlayerState::default()));
         {
             let vol = 80;
@@ -126,11 +137,16 @@ impl RustPlayer {
 
     async fn handle_audio_event(&self, ev: AudioEvent) {
         match ev {
-            AudioEvent::Spectrum(bands) => {
-                let _ = self.tx_ev.send(PlayerEvent::Spectrum(bands));
-            }
-            AudioEvent::Levels { left_db, right_db } => {
-                let _ = self.tx_ev.send(PlayerEvent::Levels { left_db, right_db });
+            AudioEvent::Meter {
+                bands,
+                left_db,
+                right_db,
+            } => {
+                let _ = self.tx_ev.send(PlayerEvent::Meter {
+                    bands,
+                    left_db,
+                    right_db,
+                });
             }
             AudioEvent::Buffering { deck_id, active } => {
                 if deck_id != self.active_deck.load(Ordering::Relaxed) {

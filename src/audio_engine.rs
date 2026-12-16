@@ -53,12 +53,14 @@ unsafe extern "C" {
 pub(crate) struct OpusSafeDecoder {
     ptr: *mut OpusDecoder,
     pub channels: usize,
+    scratch: Vec<f32>,
 }
 
 unsafe impl Send for OpusSafeDecoder {}
 
 impl OpusSafeDecoder {
     pub fn new(sample_rate: u32, channels: usize) -> Result<Self, String> {
+        const MAX_FRAME_SAMPLES: usize = 5760;
         let ch = channels.clamp(1, 2) as i32;
         let mut err: i32 = 0;
         let ptr = unsafe { opus_decoder_create(sample_rate as i32, ch, &mut err) };
@@ -68,19 +70,19 @@ impl OpusSafeDecoder {
         Ok(Self {
             ptr,
             channels: ch as usize,
+            scratch: vec![0.0f32; MAX_FRAME_SAMPLES * (ch as usize)],
         })
     }
 
     pub fn decode_packet(&mut self, packet: &[u8], out_stereo: &mut Vec<f32>) -> Result<usize, String> {
         // Max Opus frame duration is 120ms @ 48 kHz = 5760 samples per channel
         const MAX_FRAME_SAMPLES: usize = 5760;
-        let mut scratch = vec![0.0f32; MAX_FRAME_SAMPLES * self.channels];
         let decoded = unsafe {
             opus_decode_float(
                 self.ptr,
                 packet.as_ptr(),
                 packet.len() as i32,
-                scratch.as_mut_ptr(),
+                self.scratch.as_mut_ptr(),
                 MAX_FRAME_SAMPLES as i32,
                 0,
             )
@@ -92,12 +94,12 @@ impl OpusSafeDecoder {
         out_stereo.clear();
         out_stereo.reserve(frames * 2);
         if self.channels == 1 {
-            for &s in &scratch[..frames] {
+            for &s in &self.scratch[..frames] {
                 out_stereo.push(s);
                 out_stereo.push(s);
             }
         } else {
-            out_stereo.extend_from_slice(&scratch[..frames * 2]);
+            out_stereo.extend_from_slice(&self.scratch[..frames * 2]);
         }
         Ok(frames)
     }
@@ -129,8 +131,11 @@ pub enum AudioEvent {
     Position { deck_id: usize, pos: f64, duration: f64 },
     Ended { deck_id: usize },
     Error { deck_id: usize, message: String },
-    Spectrum(Vec<f32>),
-    Levels { left_db: f32, right_db: f32 },
+    Meter {
+        bands: Vec<f32>,
+        left_db: f32,
+        right_db: f32,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -168,6 +173,8 @@ impl ProgressiveHttpSource {
         url: String,
         headers: Vec<(String, String)>,
         cancel: Arc<AtomicBool>,
+        client: reqwest::Client,
+        rt_handle: &tokio::runtime::Handle,
     ) -> Result<Self, String> {
         let shared = Arc::new(ProgressiveShared {
             state: Mutex::new(ProgressiveState {
@@ -181,129 +188,100 @@ impl ProgressiveHttpSource {
         });
 
         let shared_bg = shared.clone();
-        std::thread::Builder::new()
-            .name("ame-http-stream".to_string())
-            .spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build();
-                let Ok(rt) = rt else {
-                    let mut st = shared_bg.state.lock().unwrap();
-                    st.error = Some("Failed to start async HTTP stream runtime".to_string());
-                    st.eof = true;
-                    shared_bg.cv.notify_all();
-                    return;
-                };
-                rt.block_on(async move {
-                    let client = match reqwest::Client::builder()
-                        .connect_timeout(Duration::from_secs(12))
-                        .build()
-                    {
-                        Ok(c) => c,
-                        Err(e) => {
+        rt_handle.spawn(async move {
+            let mut offset: u64 = 0;
+            let mut attempts = 0u8;
+            'outer: loop {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let mut req = client.get(&url);
+                for (k, v) in &headers {
+                    if k.eq_ignore_ascii_case("range") {
+                        continue;
+                    }
+                    req = req.header(k, v);
+                }
+                if offset > 0 {
+                    req = req.header("Range", format!("bytes={offset}-"));
+                }
+
+                let mut resp = match req.send().await {
+                    Ok(r) if r.status().is_success() || r.status().as_u16() == 206 => r,
+                    Ok(r) => {
+                        let mut st = shared_bg.state.lock().unwrap();
+                        st.error = Some(format!("HTTP {}", r.status()));
+                        st.eof = true;
+                        shared_bg.cv.notify_all();
+                        break;
+                    }
+                    Err(e) => {
+                        attempts += 1;
+                        if attempts >= 3 || cancel.load(Ordering::Relaxed) {
                             let mut st = shared_bg.state.lock().unwrap();
                             st.error = Some(e.to_string());
                             st.eof = true;
                             shared_bg.cv.notify_all();
-                            return;
-                        }
-                    };
-
-                    let mut offset: u64 = 0;
-                    let mut attempts = 0u8;
-                    'outer: loop {
-                        if cancel.load(Ordering::Relaxed) {
                             break;
                         }
-                        let mut req = client.get(&url);
-                        for (k, v) in &headers {
-                            if k.eq_ignore_ascii_case("range") {
-                                continue;
-                            }
-                            req = req.header(k, v);
-                        }
-                        if offset > 0 {
-                            req = req.header("Range", format!("bytes={offset}-"));
-                        }
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        continue;
+                    }
+                };
 
-                        let mut resp = match req.send().await {
-                            Ok(r) if r.status().is_success() || r.status().as_u16() == 206 => r,
-                            Ok(r) => {
-                                let mut st = shared_bg.state.lock().unwrap();
-                                st.error = Some(format!("HTTP {}", r.status()));
-                                st.eof = true;
-                                shared_bg.cv.notify_all();
-                                break;
-                            }
-                            Err(e) => {
-                                attempts += 1;
-                                if attempts >= 3 || cancel.load(Ordering::Relaxed) {
-                                    let mut st = shared_bg.state.lock().unwrap();
-                                    st.error = Some(e.to_string());
-                                    st.eof = true;
-                                    shared_bg.cv.notify_all();
-                                    break;
-                                }
-                                tokio::time::sleep(Duration::from_millis(250)).await;
-                                continue;
-                            }
-                        };
-
-                        if offset == 0 {
-                            if let Some(cl) = resp.content_length() {
-                                let mut st = shared_bg.state.lock().unwrap();
-                                st.total_len = Some(cl);
-                                if cl > 0 && cl <= 32 * 1024 * 1024 {
-                                    st.buf.reserve(cl as usize);
-                                }
-                            }
-                        }
-
-                        loop {
-                            if cancel.load(Ordering::Relaxed) {
-                                break 'outer;
-                            }
-                            match resp.chunk().await {
-                                Ok(Some(chunk)) => {
-                                    let n = chunk.len() as u64;
-                                    offset += n;
-                                    let mut st = shared_bg.state.lock().unwrap();
-                                    st.buf.extend_from_slice(&chunk);
-                                    shared_bg.cv.notify_all();
-                                }
-                                Ok(None) => {
-                                    let mut st = shared_bg.state.lock().unwrap();
-                                    if st.total_len.is_none() {
-                                        st.total_len = Some(st.buf.len() as u64);
-                                    }
-                                    st.eof = true;
-                                    shared_bg.cv.notify_all();
-                                    break 'outer;
-                                }
-                                Err(e) => {
-                                    attempts += 1;
-                                    if attempts >= 3 || cancel.load(Ordering::Relaxed) {
-                                        let mut st = shared_bg.state.lock().unwrap();
-                                        st.error = Some(e.to_string());
-                                        st.eof = true;
-                                        shared_bg.cv.notify_all();
-                                        break 'outer;
-                                    }
-                                    tokio::time::sleep(Duration::from_millis(200)).await;
-                                    break; // Retry with Range header from offset
-                                }
-                            }
+                if offset == 0 {
+                    if let Some(cl) = resp.content_length() {
+                        let mut st = shared_bg.state.lock().unwrap();
+                        st.total_len = Some(cl);
+                        if cl > 0 && cl <= 32 * 1024 * 1024 {
+                            st.buf.reserve(cl as usize);
                         }
                     }
+                }
 
-                    let mut st = shared_bg.state.lock().unwrap();
-                    st.eof = true;
-                    shared_bg.cv.notify_all();
-                });
-            })
-            .map_err(|e| format!("Failed spawning stream thread: {e}"))?;
+                loop {
+                    if cancel.load(Ordering::Relaxed) {
+                        break 'outer;
+                    }
+                    match resp.chunk().await {
+                        Ok(Some(chunk)) => {
+                            let n = chunk.len() as u64;
+                            offset += n;
+                            let mut st = shared_bg.state.lock().unwrap();
+                            st.buf.extend_from_slice(&chunk);
+                            shared_bg.cv.notify_all();
+                        }
+                        Ok(None) => {
+                            let mut st = shared_bg.state.lock().unwrap();
+                            if st.total_len.is_none() {
+                                st.total_len = Some(st.buf.len() as u64);
+                            }
+                            st.eof = true;
+                            shared_bg.cv.notify_all();
+                            break 'outer;
+                        }
+                        Err(e) => {
+                            attempts += 1;
+                            if attempts >= 3 || cancel.load(Ordering::Relaxed) {
+                                let mut st = shared_bg.state.lock().unwrap();
+                                st.error = Some(e.to_string());
+                                st.eof = true;
+                                shared_bg.cv.notify_all();
+                                break 'outer;
+                            }
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                            break;
+                        }
+                    }
+                }
+            }
 
-        // Wait briefly for initial header bytes (up to 64 KiB or EOF)
+            let mut st = shared_bg.state.lock().unwrap();
+            st.eof = true;
+            shared_bg.cv.notify_all();
+        });
+
+        // Wait briefly for initial header bytes (up to 32 KiB or EOF)
         {
             let mut st = shared.state.lock().unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -963,6 +941,8 @@ pub struct AudioEngine {
     mixer: Arc<Mutex<SharedMixer>>,
     handles: Mutex<[DeckHandle; 2]>,
     ev_tx: UnboundedSender<AudioEvent>,
+    http: reqwest::Client,
+    rt_handle: tokio::runtime::Handle,
     shutdown: Arc<AtomicBool>,
     _stream: Option<cpal::Stream>,
 }
@@ -972,7 +952,11 @@ unsafe impl Send for AudioEngine {}
 unsafe impl Sync for AudioEngine {}
 
 impl AudioEngine {
-    pub fn new(ev_tx: UnboundedSender<AudioEvent>) -> Self {
+    pub fn new(
+        ev_tx: UnboundedSender<AudioEvent>,
+        http: reqwest::Client,
+        rt_handle: tokio::runtime::Handle,
+    ) -> Self {
         let (out_rate, stream_opt) = Self::init_cpal_placeholder();
         let mixer = Arc::new(Mutex::new(SharedMixer::new(out_rate)));
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -984,6 +968,8 @@ impl AudioEngine {
             mixer,
             handles: Mutex::new([DeckHandle::default(), DeckHandle::default()]),
             ev_tx,
+            http,
+            rt_handle,
             shutdown,
             _stream: stream,
         }
@@ -1071,13 +1057,18 @@ impl AudioEngine {
                 let mut last_pos_emit = Instant::now();
                 let mut prev_buffering = [false, false];
                 let mut prev_eof = [false, false];
+                let mut idle_settled = true;
 
                 while !shutdown.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(33));
-                    let (active_deck, paused, buf_states, pos, dur, ended, (l_db, r_db)) = {
+                    let sleep_ms = if idle_settled { 140 } else { 40 };
+                    std::thread::sleep(Duration::from_millis(sleep_ms));
+                    let (active_deck, is_running, buf_states, pos, dur, ended, (l_db, r_db)) = {
                         let mut mx = mixer.lock().unwrap();
-                        mx.snapshot_fft(&mut fft_scratch);
                         let d = mx.active_deck;
+                        let running = mx.decks[d].active && !mx.paused;
+                        if running {
+                            mx.snapshot_fft(&mut fft_scratch);
+                        }
                         let deck_pos = mx.decks[d].pos_secs();
                         let deck_dur = mx.decks[d].duration_secs;
                         let buf = [mx.decks[0].buffering, mx.decks[1].buffering];
@@ -1086,7 +1077,7 @@ impl AudioEngine {
                             && mx.decks[d].eof_emitted
                             && mx.decks[d].available_frames() < 2;
                         let levels = mx.take_stereo_db();
-                        (d, mx.paused, buf, deck_pos, deck_dur, eof, levels)
+                        (d, running, buf, deck_pos, deck_dur, eof, levels)
                     };
 
                     for i in 0..2 {
@@ -1108,23 +1099,32 @@ impl AudioEngine {
                         prev_eof[active_deck] = false;
                     }
 
-                    let bars = if paused {
-                        analyzer.compute_bands(&[0.0; FFT_SIZE])
-                    } else {
-                        analyzer.compute_bands(&fft_scratch)
-                    };
-                    let _ = ev_tx.send(AudioEvent::Spectrum(bars));
-                    let _ = ev_tx.send(AudioEvent::Levels {
-                        left_db: l_db,
-                        right_db: r_db,
-                    });
-
-                    if last_pos_emit.elapsed() >= Duration::from_millis(160) {
-                        last_pos_emit = Instant::now();
-                        let _ = ev_tx.send(AudioEvent::Position {
-                            deck_id: active_deck,
-                            pos,
-                            duration: dur,
+                    if is_running {
+                        idle_settled = false;
+                        let bands = analyzer.compute_bands(&fft_scratch);
+                        let _ = ev_tx.send(AudioEvent::Meter {
+                            bands,
+                            left_db: l_db,
+                            right_db: r_db,
+                        });
+                        if last_pos_emit.elapsed() >= Duration::from_millis(200) {
+                            last_pos_emit = Instant::now();
+                            let _ = ev_tx.send(AudioEvent::Position {
+                                deck_id: active_deck,
+                                pos,
+                                duration: dur,
+                            });
+                        }
+                    } else if !idle_settled {
+                        let bars = analyzer.compute_bands(&[0.0; FFT_SIZE]);
+                        let max_b = bars.iter().copied().fold(0.0f32, f32::max);
+                        if max_b < 0.01 {
+                            idle_settled = true;
+                        }
+                        let _ = ev_tx.send(AudioEvent::Meter {
+                            bands: bars,
+                            left_db: -60.0,
+                            right_db: -60.0,
                         });
                     }
                 }
@@ -1158,6 +1158,8 @@ impl AudioEngine {
         let mixer = self.mixer.clone();
         let ev_tx = self.ev_tx.clone();
         let global_shutdown = self.shutdown.clone();
+        let http = self.http.clone();
+        let rt_handle = self.rt_handle.clone();
 
         std::thread::Builder::new()
             .name(format!("ame-decoder-{deck_id}"))
@@ -1171,6 +1173,8 @@ impl AudioEngine {
                     seek_req,
                     mixer,
                     ev_tx,
+                    http,
+                    rt_handle,
                 );
             })
             .ok();
@@ -1186,6 +1190,8 @@ impl AudioEngine {
         seek_req: Arc<Mutex<Option<f64>>>,
         mixer: Arc<Mutex<SharedMixer>>,
         ev_tx: UnboundedSender<AudioEvent>,
+        http: reqwest::Client,
+        rt_handle: tokio::runtime::Handle,
     ) {
         let is_canceled = || {
             cancel.load(Ordering::Relaxed) || global_shutdown.load(Ordering::Relaxed)
@@ -1232,7 +1238,13 @@ impl AudioEngine {
                 }
             }
         } else {
-            match ProgressiveHttpSource::spawn(spec.url.clone(), spec.headers.clone(), cancel.clone()) {
+            match ProgressiveHttpSource::spawn(
+                spec.url.clone(),
+                spec.headers.clone(),
+                cancel.clone(),
+                http,
+                &rt_handle,
+            ) {
                 Ok(s) => Box::new(s),
                 Err(e) => {
                     if !is_canceled() {

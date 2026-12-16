@@ -69,7 +69,7 @@ pub async fn run_app() -> anyhow::Result<()> {
 
     let (tx, mut rx) = mpsc::unbounded_channel::<BgMsg>();
     let (tx_player, mut rx_player) = mpsc::unbounded_channel::<PlayerEvent>();
-    let player = Arc::new(RustPlayer::new(resolver, tx_player));
+    let player = Arc::new(RustPlayer::new(resolver, http.clone(), tx_player));
     {
         let mut pst = player.state.lock().await;
         pst.autoplay = settings_store.data.autoplay;
@@ -143,9 +143,12 @@ pub async fn run_app() -> anyhow::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut anim_interval = tokio::time::interval(Duration::from_millis(75));
+    let mut anim_interval = tokio::time::interval(Duration::from_millis(250));
     let mut last_tick = Instant::now();
     let mut last_theme_poll = Instant::now();
+    let mut last_draw = Instant::now() - Duration::from_secs(1);
+    let mut needs_redraw = true;
+    let mut immediate_redraw = true;
     let mut listen_accum_s = 0.0f64;
     let mut pending_listen_s = 0.0f64;
     let mut sleep_minutes: u64 = 0;
@@ -155,63 +158,68 @@ pub async fn run_app() -> anyhow::Result<()> {
     let mut last_art_key: Option<(String, Rect)> = None;
 
     while !should_quit {
-        terminal.draw(|f| draw_ui(f, &mut ui, &theme_mgr.current_theme))?;
+        if needs_redraw && (immediate_redraw || last_draw.elapsed() >= Duration::from_millis(40)) {
+            terminal.draw(|f| draw_ui(f, &mut ui, &theme_mgr.current_theme))?;
+            last_draw = Instant::now();
+            needs_redraw = false;
+            immediate_redraw = false;
 
-        if ui.image_protocol != ImageProtocol::Halfblock {
-            if ui.modal == ModalMode::None {
-                if let (Some(rect), Some(img), Some(tr)) =
-                    (ui.art_render_rect, &ui.artwork, &ui.current_track)
-                {
-                    let key = (tr.id.clone(), rect);
-                    if last_art_key.as_ref() != Some(&key) {
-                        let (cell_w, cell_h) = window_size()
-                            .ok()
-                            .filter(|ws| ws.columns > 0 && ws.rows > 0 && ws.width > 0 && ws.height > 0)
-                            .map(|ws| {
-                                (
-                                    (ws.width as u32 / ws.columns as u32).max(6),
-                                    (ws.height as u32 / ws.rows as u32).max(12),
-                                )
-                            })
-                            .unwrap_or((10, 20));
-                        let sq_px = (rect.width as u32 * cell_w)
-                            .min(rect.height as u32 * cell_h)
-                            .clamp(64, 420);
-                        let payload = match ui.image_protocol {
-                            ImageProtocol::Kitty => {
-                                format!(
-                                    "\x1b_Ga=d,d=A\x1b\\\x1b[{};{}H{}",
-                                    rect.y + 1,
-                                    rect.x + 1,
-                                    encode_kitty_tgp(img, rect.width, rect.height, sq_px, sq_px)
-                                )
+            if ui.image_protocol != ImageProtocol::Halfblock {
+                if ui.modal == ModalMode::None {
+                    if let (Some(rect), Some(img), Some(tr)) =
+                        (ui.art_render_rect, &ui.artwork, &ui.current_track)
+                    {
+                        let key = (tr.id.clone(), rect);
+                        if last_art_key.as_ref() != Some(&key) {
+                            let (cell_w, cell_h) = window_size()
+                                .ok()
+                                .filter(|ws| ws.columns > 0 && ws.rows > 0 && ws.width > 0 && ws.height > 0)
+                                .map(|ws| {
+                                    (
+                                        (ws.width as u32 / ws.columns as u32).max(6),
+                                        (ws.height as u32 / ws.rows as u32).max(12),
+                                    )
+                                })
+                                .unwrap_or((10, 20));
+                            let sq_px = (rect.width as u32 * cell_w)
+                                .min(rect.height as u32 * cell_h)
+                                .clamp(64, 420);
+                            let payload = match ui.image_protocol {
+                                ImageProtocol::Kitty => {
+                                    format!(
+                                        "\x1b_Ga=d,d=A\x1b\\\x1b[{};{}H{}",
+                                        rect.y + 1,
+                                        rect.x + 1,
+                                        encode_kitty_tgp(img, rect.width, rect.height, sq_px, sq_px)
+                                    )
+                                }
+                                ImageProtocol::Sixel => {
+                                    format!(
+                                        "\x1b[{};{}H{}",
+                                        rect.y + 1,
+                                        rect.x + 1,
+                                        encode_sixel(img, sq_px, sq_px)
+                                    )
+                                }
+                                ImageProtocol::Halfblock => String::new(),
+                            };
+                            if !payload.is_empty() {
+                                let mut out = io::stdout().lock();
+                                let _ = out.write_all(payload.as_bytes());
+                                let _ = out.flush();
                             }
-                            ImageProtocol::Sixel => {
-                                format!(
-                                    "\x1b[{};{}H{}",
-                                    rect.y + 1,
-                                    rect.x + 1,
-                                    encode_sixel(img, sq_px, sq_px)
-                                )
-                            }
-                            ImageProtocol::Halfblock => String::new(),
-                        };
-                        if !payload.is_empty() {
-                            let mut out = io::stdout().lock();
-                            let _ = out.write_all(payload.as_bytes());
-                            let _ = out.flush();
+                            last_art_key = Some(key);
                         }
-                        last_art_key = Some(key);
+                    } else if last_art_key.take().is_some() && ui.image_protocol == ImageProtocol::Kitty {
+                        let mut out = io::stdout().lock();
+                        let _ = out.write_all(b"\x1b_Ga=d,d=A\x1b\\");
+                        let _ = out.flush();
                     }
                 } else if last_art_key.take().is_some() && ui.image_protocol == ImageProtocol::Kitty {
                     let mut out = io::stdout().lock();
                     let _ = out.write_all(b"\x1b_Ga=d,d=A\x1b\\");
                     let _ = out.flush();
                 }
-            } else if last_art_key.take().is_some() && ui.image_protocol == ImageProtocol::Kitty {
-                let mut out = io::stdout().lock();
-                let _ = out.write_all(b"\x1b_Ga=d,d=A\x1b\\");
-                let _ = out.flush();
             }
         }
 
@@ -219,7 +227,23 @@ pub async fn run_app() -> anyhow::Result<()> {
             _ = anim_interval.tick() => {
                 let dt = last_tick.elapsed().as_secs_f64().clamp(0.0, 0.5);
                 last_tick = Instant::now();
-                ui.anim.tick(ui.is_playing, ui.is_paused, ui.pos, ui.duration, ui.speed);
+                let is_loading = ui.home_loading
+                    || ui.explore_loading
+                    || ui.search_loading
+                    || ui.radio_loading
+                    || ui.detail_loading
+                    || ui.artist_loading
+                    || ui.mood_loading;
+                if ui.is_playing || is_loading || ui.toast.is_some() {
+                    ui.anim.tick(ui.is_playing, ui.is_paused, ui.pos, ui.duration, ui.speed);
+                    needs_redraw = true;
+                }
+                if let Some((_, ts)) = &ui.toast {
+                    if ts.elapsed().as_secs_f32() >= 3.0 {
+                        ui.toast = None;
+                        needs_redraw = true;
+                    }
+                }
 
                 if ui.is_playing && !ui.is_paused {
                     if let Some(tr) = &ui.current_track {
@@ -242,21 +266,34 @@ pub async fn run_app() -> anyhow::Result<()> {
                             player.toggle_pause().await;
                         }
                         ui.notify("sleep timer ended · paused");
+                        immediate_redraw = true;
                     } else {
                         ui.sleep_remaining_s = dl.saturating_duration_since(Instant::now()).as_secs();
                     }
+                    needs_redraw = true;
                 }
 
                 if last_theme_poll.elapsed() >= Duration::from_secs(2) {
                     last_theme_poll = Instant::now();
-                    if theme_mgr.poll_omarchy_reload() && ui.dynamic_tint {
-                        theme_mgr.apply_artwork_tint(ui.artwork.as_ref());
+                    if theme_mgr.poll_omarchy_reload() {
+                        if ui.dynamic_tint {
+                            theme_mgr.apply_artwork_tint(ui.artwork.as_ref());
+                        }
+                        needs_redraw = true;
+                        immediate_redraw = true;
                     }
                 }
             }
-            Some(msg) = rx.recv() => {
-                match msg {
+            Some(first_msg) = rx.recv() => {
+                let mut batch = vec![first_msg];
+                while let Ok(m) = rx.try_recv() {
+                    batch.push(m);
+                }
+                for msg in batch {
+                    match msg {
                     BgMsg::Input(ev) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         match ev {
                             Event::Key(k) => {
                                 if handle_key(
@@ -295,15 +332,19 @@ pub async fn run_app() -> anyhow::Result<()> {
                             _ => {}
                         }
                     }
-                    BgMsg::Player(pev) => match pev {
-                        PlayerEvent::Spectrum(bands) => {
+                    BgMsg::Player(pev) => {
+                        needs_redraw = true;
+                        match pev {
+                        PlayerEvent::Meter {
+                            bands,
+                            left_db,
+                            right_db,
+                        } => {
                             if ui.visualizer_on && ui.is_playing && !ui.is_paused {
                                 ui.anim.push_bands(bands);
                             } else {
                                 ui.anim.latest_bands.clear();
                             }
-                        }
-                        PlayerEvent::Levels { left_db, right_db } => {
                             if ui.is_playing && !ui.is_paused {
                                 ui.anim.push_levels(left_db, right_db);
                             } else {
@@ -311,6 +352,7 @@ pub async fn run_app() -> anyhow::Result<()> {
                             }
                         }
                         PlayerEvent::TrackChanged(tr_opt, qual) => {
+                            immediate_redraw = true;
                             let same = ui.current_track.as_ref().map(|t| &t.id)
                                 == tr_opt.as_ref().map(|t| &t.id);
                             if !same {
@@ -321,7 +363,6 @@ pub async fn run_app() -> anyhow::Result<()> {
                                     }
                                 }
                                 listen_accum_s = 0.0;
-                                ui.artwork = None;
                                 ui.artwork = None;
                                 ui.song_info = None;
 
@@ -431,8 +472,11 @@ pub async fn run_app() -> anyhow::Result<()> {
                             });
                         }
                         PlayerEvent::Message(m) => ui.notify(m),
-                    },
+                    }
+                    }
                     BgMsg::HomeLoaded(res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.home_loading = false;
                         ui.status_text.clear();
                         if let Ok(bundle) = res {
@@ -443,6 +487,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::ExploreLoaded(res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.explore_loading = false;
                         ui.status_text.clear();
                         match res {
@@ -456,6 +502,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::MoodLoaded(title, res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.mood_loading = false;
                         ui.status_text.clear();
                         ui.mood_title = title;
@@ -464,6 +512,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::PlaylistLoaded(title, res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.detail_loading = false;
                         ui.status_text.clear();
                         match res {
@@ -479,6 +529,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::AlbumLoaded(title, res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.detail_loading = false;
                         ui.status_text.clear();
                         match res {
@@ -494,6 +546,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::ArtistLoaded(_name, res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.artist_loading = false;
                         ui.status_text.clear();
                         if let Ok((ar, songs, albums)) = res {
@@ -503,6 +557,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::SearchLoaded(seq, res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         if seq == search_seq {
                             ui.search_loading = false;
                             ui.status_text.clear();
@@ -515,6 +571,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::SpotifyImported(res) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.search_loading = false;
                         ui.status_text.clear();
                         match res {
@@ -527,6 +585,8 @@ pub async fn run_app() -> anyhow::Result<()> {
                         }
                     }
                     BgMsg::RadioLoaded(seed, res, autoplay_now) => {
+                        needs_redraw = true;
+                        immediate_redraw = true;
                         ui.radio_loading = false;
                         ui.status_text.clear();
                         if let Ok(tracks) = res {
@@ -555,12 +615,17 @@ pub async fn run_app() -> anyhow::Result<()> {
                                 theme_mgr.apply_artwork_tint(img_opt.as_ref());
                             }
                             ui.artwork = img_opt;
+                            needs_redraw = true;
+                            immediate_redraw = true;
                         }
                     }
                     BgMsg::SongInfoLoaded(tid, info) => {
                         if ui.current_track.as_ref().map(|t| t.id.as_str()) == Some(tid.as_str()) {
                             ui.song_info = Some(info);
+                            needs_redraw = true;
+                            immediate_redraw = true;
                         }
+                    }
                     }
                 }
             }
