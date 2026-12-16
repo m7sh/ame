@@ -379,17 +379,19 @@ impl StreamResolver {
 
     async fn yt_dlp_fallback(&self, video_id: &str) -> anyhow::Result<ResolvedStream> {
         let url = format!("https://music.youtube.com/watch?v={video_id}");
-        let out = Command::new("yt-dlp")
-            .args([
-                "-f",
-                "bestaudio[acodec^=opus]/bestaudio/best",
-                "-J",
-                "--no-playlist",
-                "--no-warnings",
-                &url,
-            ])
-            .output()
-            .await?;
+        let mut cmd = Command::new("yt-dlp");
+        cmd.args([
+            "-f",
+            "bestaudio[acodec^=opus]/bestaudio/best",
+            "-J",
+            "--no-playlist",
+            "--no-warnings",
+            &url,
+        ])
+        .kill_on_drop(true);
+        let out = tokio::time::timeout(Duration::from_secs(15), cmd.output())
+            .await
+            .map_err(|_| anyhow::anyhow!("yt-dlp timed out for {video_id}"))??;
         if !out.status.success() {
             anyhow::bail!("yt-dlp failed for {video_id}");
         }

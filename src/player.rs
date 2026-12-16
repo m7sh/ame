@@ -294,6 +294,7 @@ impl RustPlayer {
                 }
             }
             LoopMode::StopAfterOne => {
+                self.engine.stop_all();
                 let _ = self.tx_ev.send(PlayerEvent::StateChanged {
                     is_playing: false,
                     is_paused: false,
@@ -306,6 +307,7 @@ impl RustPlayer {
                 if let Some(next_tr) = next_opt {
                     self.start_track(next_tr, 0.0).await;
                 } else {
+                    self.engine.stop_all();
                     {
                         let mut st = self.state.lock().await;
                         st.is_playing = false;
@@ -392,91 +394,98 @@ impl RustPlayer {
                 is_buffering: true,
             });
 
-            let stream = match self.resolver.resolve(&track.id, false).await {
-                Ok(s) => s,
-                Err(e) => {
-                    if self.play_gen.load(Ordering::SeqCst) == play_id {
-                        let mut st = self.state.lock().await;
-                        st.is_playing = false;
-                        st.is_buffering = false;
-                        let _ = self
-                            .tx_ev
-                            .send(PlayerEvent::Message(format!("could not play {}: {e}", track.title)));
-                        let _ = self.tx_ev.send(PlayerEvent::StateChanged {
-                            is_playing: false,
-                            is_paused: false,
-                            is_buffering: false,
-                        });
+            // Resolve stream and start audio deck asynchronously so UI/event loops never freeze
+            let me = self.clone();
+            tokio::spawn(async move {
+                let stream = match me.resolver.resolve(&track.id, false).await {
+                    Ok(s) => s,
+                    Err(e) => {
+                        if me.play_gen.load(Ordering::SeqCst) == play_id {
+                            let mut st = me.state.lock().await;
+                            st.is_playing = false;
+                            st.is_buffering = false;
+                            let _ = me
+                                .tx_ev
+                                .send(PlayerEvent::Message(format!("could not play {}: {e}", track.title)));
+                            let _ = me.tx_ev.send(PlayerEvent::StateChanged {
+                                is_playing: false,
+                                is_paused: false,
+                                is_buffering: false,
+                            });
+                        }
+                        return;
                     }
+                };
+
+                if me.play_gen.load(Ordering::SeqCst) != play_id {
                     return;
                 }
-            };
 
-            if self.play_gen.load(Ordering::SeqCst) != play_id {
-                return;
-            }
+                let (speed, eq, norm, skip, vol, protected) = {
+                    let mut st = me.state.lock().await;
+                    if me.play_gen.load(Ordering::SeqCst) != play_id {
+                        return;
+                    }
+                    st.current_stream = Some(stream.clone());
+                    if stream.duration_seconds > 0.0 && st.duration <= 0.0 {
+                        st.duration = stream.duration_seconds;
+                    }
+                    let mut prot = vec![track.id.clone()];
+                    if let Some(n) = st.queue.first() {
+                        prot.push(n.id.clone());
+                    }
+                    (
+                        st.speed,
+                        st.eq_preset.clone(),
+                        st.loudness_norm,
+                        st.skip_silence,
+                        st.volume,
+                        prot,
+                    )
+                };
 
-            let (speed, eq, norm, skip, vol, protected) = {
-                let mut st = self.state.lock().await;
-                st.current_stream = Some(stream.clone());
-                if stream.duration_seconds > 0.0 && st.duration <= 0.0 {
-                    st.duration = stream.duration_seconds;
-                }
-                let mut prot = vec![track.id.clone()];
-                if let Some(n) = st.queue.first() {
-                    prot.push(n.id.clone());
-                }
-                (
-                    st.speed,
-                    st.eq_preset.clone(),
-                    st.loudness_norm,
-                    st.skip_silence,
-                    st.volume,
-                    prot,
-                )
-            };
+                me.resolver
+                    .audio_cache
+                    .ensure_cached_async(stream.clone(), protected);
 
-            self.resolver
-                .audio_cache
-                .ensure_cached_async(stream.clone(), protected);
+                let spec = AudioSourceSpec {
+                    url: stream.url.clone(),
+                    cached_path: stream.cached_path.clone(),
+                    headers: stream.headers.clone(),
+                    mime_type: stream.mime_type.clone(),
+                    duration_hint: if stream.duration_seconds > 0.0 {
+                        stream.duration_seconds
+                    } else {
+                        track.duration_seconds as f64
+                    },
+                    loudness_db: stream.loudness_db.unwrap_or(0.0),
+                };
 
-            let spec = AudioSourceSpec {
-                url: stream.url.clone(),
-                cached_path: stream.cached_path.clone(),
-                headers: stream.headers.clone(),
-                mime_type: stream.mime_type.clone(),
-                duration_hint: if stream.duration_seconds > 0.0 {
-                    stream.duration_seconds
+                me.engine.set_volume(vol);
+                me.engine.set_speed(speed);
+                me.engine.set_eq(&eq);
+                me.engine.set_loudness(norm);
+                me.engine.set_skip_silence(skip);
+
+                let cur_deck = me.active_deck.load(Ordering::Relaxed);
+                if let Some(cf) = crossfade_secs {
+                    let target_deck = 1 - cur_deck;
+                    me.engine.load_and_play(target_deck, spec, start_pos);
+                    me.active_deck.store(target_deck, Ordering::Relaxed);
+                    me.engine.start_crossfade(target_deck, cf);
                 } else {
-                    track.duration_seconds as f64
-                },
-                loudness_db: stream.loudness_db.unwrap_or(0.0),
-            };
+                    let target_deck = 0;
+                    me.active_deck.store(target_deck, Ordering::Relaxed);
+                    me.engine.load_and_play(target_deck, spec, start_pos);
+                    me.engine.activate_deck(target_deck);
+                }
 
-            self.engine.set_volume(vol);
-            self.engine.set_speed(speed);
-            self.engine.set_eq(&eq);
-            self.engine.set_loudness(norm);
-            self.engine.set_skip_silence(skip);
-
-            let cur_deck = self.active_deck.load(Ordering::Relaxed);
-            if let Some(cf) = crossfade_secs {
-                let target_deck = 1 - cur_deck;
-                self.engine.load_and_play(target_deck, spec, start_pos);
-                self.active_deck.store(target_deck, Ordering::Relaxed);
-                self.engine.start_crossfade(target_deck, cf);
-            } else {
-                let target_deck = 0;
-                self.active_deck.store(target_deck, Ordering::Relaxed);
-                self.engine.load_and_play(target_deck, spec, start_pos);
-                self.engine.activate_deck(target_deck);
-            }
-
-            let qual = stream.quality.clone();
-            let _ = self.tx_ev.send(PlayerEvent::StreamInfo(stream));
-            let _ = self
-                .tx_ev
-                .send(PlayerEvent::TrackChanged(Some(track), qual));
+                let qual = stream.quality.clone();
+                let _ = me.tx_ev.send(PlayerEvent::StreamInfo(stream));
+                let _ = me
+                    .tx_ev
+                    .send(PlayerEvent::TrackChanged(Some(track), qual));
+            });
         })
     }
 
