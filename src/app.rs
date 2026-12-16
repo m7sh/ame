@@ -96,7 +96,12 @@ pub async fn run_app() -> anyhow::Result<()> {
         }
     });
 
-    // Dedicated input thread for zero-latency key/mouse events
+    let mut ui = UiAppState::new(settings_store.data.clone());
+    ui.favourites = fav_store.all();
+    ui.home_recent = recent_store.all();
+    ui.stats_summary = stats_store.summary("month");
+
+    // Dedicated input thread for zero-latency key/mouse events (spawned after terminal probe)
     let tx_in = tx.clone();
     std::thread::spawn(move || loop {
         if event::poll(Duration::from_millis(50)).unwrap_or(false) {
@@ -107,11 +112,6 @@ pub async fn run_app() -> anyhow::Result<()> {
             }
         }
     });
-
-    let mut ui = UiAppState::new(settings_store.data.clone());
-    ui.favourites = fav_store.all();
-    ui.home_recent = recent_store.all();
-    ui.stats_summary = stats_store.summary("month");
 
     // Instant cached Home populate (~0ms)
     if let Some(cached) = HomeBundleCache::load() {

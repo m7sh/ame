@@ -55,6 +55,7 @@ dependencies = [
  "crossterm",
  "dirs",
  "image",
+ "libc",
  "ratatui",
  "realfft",
  "regex",

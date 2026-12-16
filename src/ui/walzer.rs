@@ -46,7 +46,101 @@ pub fn detect_image_protocol() -> ImageProtocol {
     {
         return ImageProtocol::Sixel;
     }
+    // Fallback probe (DA1 + Kitty TGP) for terminals like foot configured with TERM=xterm-256color
+    if !term.is_empty()
+        && term != "dumb"
+        && std::env::var("AME_DISABLE_TERMINAL_PROBE").as_deref() != Ok("1")
+    {
+        if let Some(proto) = probe_terminal_protocol() {
+            return proto;
+        }
+    }
     ImageProtocol::Halfblock
+}
+
+fn probe_terminal_protocol() -> Option<ImageProtocol> {
+    use std::io::{IsTerminal, Write};
+    use std::time::{Duration, Instant};
+
+    if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
+        return None;
+    }
+    if crossterm::terminal::enable_raw_mode().is_err() {
+        return None;
+    }
+
+    let res = (|| -> Option<ImageProtocol> {
+        let mut stdout = std::io::stdout().lock();
+        // Query Kitty TGP support + Primary Device Attributes (DA1)
+        stdout
+            .write_all(b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c")
+            .ok()?;
+        stdout.flush().ok()?;
+        drop(stdout);
+
+        let mut buf = Vec::with_capacity(128);
+        let mut tmp = [0u8; 64];
+        let deadline = Instant::now() + Duration::from_millis(90);
+
+        while Instant::now() < deadline {
+            let rem_ms = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis()
+                .max(1) as i32;
+            let mut pfd = libc::pollfd {
+                fd: libc::STDIN_FILENO,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ready = unsafe { libc::poll(&mut pfd, 1, rem_ms) };
+            if ready <= 0 {
+                break;
+            }
+            if (pfd.revents & libc::POLLIN) != 0 {
+                let n = unsafe {
+                    libc::read(
+                        libc::STDIN_FILENO,
+                        tmp.as_mut_ptr() as *mut libc::c_void,
+                        tmp.len(),
+                    )
+                };
+                if n <= 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n as usize]);
+                // DA1 reply ends with 'c' after "\x1b[?"
+                if let Some(da_pos) = buf.windows(3).position(|w| w == b"\x1b[?") {
+                    if buf[da_pos..].contains(&b'c') {
+                        break;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+
+        let resp = String::from_utf8_lossy(&buf);
+        parse_probe_response(&resp)
+    })();
+
+    let _ = crossterm::terminal::disable_raw_mode();
+    res
+}
+
+pub(crate) fn parse_probe_response(resp: &str) -> Option<ImageProtocol> {
+    if resp.contains("\x1b_Gi=31;OK") {
+        return Some(ImageProtocol::Kitty);
+    }
+    if let Some(idx) = resp.find("\x1b[?") {
+        let rest = &resp[idx + 3..];
+        if let Some(end) = rest.find('c') {
+            let params = &rest[..end];
+            if params.split(';').any(|p| p == "4") {
+                return Some(ImageProtocol::Sixel);
+            }
+        }
+    }
+    None
 }
 
 pub struct AnimState {
@@ -169,18 +263,18 @@ pub fn encode_sixel(img: &DynamicImage, target_px_w: u32, target_px_h: u32) -> S
     let rgb_img = sq.resize_exact(w, h, FilterType::Lanczos3).to_rgb8();
     let raw = rgb_img.as_raw();
 
-    // Floyd-Steinberg error-diffusion quantization onto a 5x5x5 color cube (125 colors)
-    const LEVELS: [i16; 5] = [0, 64, 128, 192, 255];
+    // Floyd-Steinberg error-diffusion quantization onto a 6x6x6 color cube (216 colors)
+    const LEVELS: [i16; 6] = [0, 51, 102, 153, 204, 255];
     let mut err_buf: Vec<[i16; 3]> = raw
         .chunks_exact(3)
         .map(|p| [p[0] as i16, p[1] as i16, p[2] as i16])
         .collect();
     let mut indexed = vec![0u8; (w * h) as usize];
-    let mut used = [false; 125];
+    let mut used = [false; 216];
 
     let quant_ch = |v: i16| -> usize {
         let vc = v.clamp(0, 255);
-        ((vc * 4 + 127) / 255) as usize
+        ((vc * 5 + 127) / 255) as usize
     };
 
     for y in 0..h as usize {
@@ -190,7 +284,7 @@ pub fn encode_sixel(img: &DynamicImage, target_px_w: u32, target_px_h: u32) -> S
             let qr = quant_ch(r);
             let qg = quant_ch(g);
             let qb = quant_ch(b);
-            let cidx = (qr * 25 + qg * 5 + qb) as u8;
+            let cidx = (qr * 36 + qg * 6 + qb) as u8;
             indexed[idx] = cidx;
             used[cidx as usize] = true;
 
@@ -216,15 +310,15 @@ pub fn encode_sixel(img: &DynamicImage, target_px_w: u32, target_px_h: u32) -> S
     }
 
     let mut out = String::with_capacity((w * h / 2) as usize);
-    let _ = write!(out, "\x1bP0;1;0q\"1;1;{w};{h}");
+    let _ = write!(out, "\x1bP0;0;0q\"1;1;{w};{h}");
 
     for (ci, &is_used) in used.iter().enumerate() {
         if !is_used {
             continue;
         }
-        let r_pct = (LEVELS[ci / 25] as u32 * 100) / 255;
-        let g_pct = (LEVELS[(ci / 5) % 5] as u32 * 100) / 255;
-        let b_pct = (LEVELS[ci % 5] as u32 * 100) / 255;
+        let r_pct = (LEVELS[ci / 36] as u32 * 100) / 255;
+        let g_pct = (LEVELS[(ci / 6) % 6] as u32 * 100) / 255;
+        let b_pct = (LEVELS[ci % 6] as u32 * 100) / 255;
         let _ = write!(out, "#{ci};2;{r_pct};{g_pct};{b_pct}");
     }
 

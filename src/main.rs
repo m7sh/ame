@@ -277,10 +277,20 @@ mod tests {
 
         let dummy_img = image::DynamicImage::new_rgb8(64, 48);
         let sx = encode_sixel(&dummy_img, 120, 120);
-        assert!(sx.starts_with("\x1bP0;1;0q\"1;1;120;120"));
+        assert!(sx.starts_with("\x1bP0;0;0q\"1;1;120;120"));
         assert!(sx.ends_with("\x1b\\"));
         let kt = encode_kitty_tgp(&dummy_img, 20, 10, 120, 120);
         assert!(kt.starts_with("\x1b_Ga=T,f=24,s=120,v=120"));
         assert!(kt.ends_with("\x1b\\"));
+
+        assert_eq!(
+            crate::ui::walzer::parse_probe_response("\x1b[?62;4;22;28c"),
+            Some(crate::ui::walzer::ImageProtocol::Sixel)
+        );
+        assert_eq!(
+            crate::ui::walzer::parse_probe_response("\x1b_Gi=31;OK\x1b\\\x1b[?62;c"),
+            Some(crate::ui::walzer::ImageProtocol::Kitty)
+        );
+        assert_eq!(crate::ui::walzer::parse_probe_response("\x1b[?1;2c"), None);
     }
 }
