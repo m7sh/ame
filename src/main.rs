@@ -3,7 +3,6 @@ mod audio_cache;
 mod audio_engine;
 mod equalizer;
 mod integrations;
-mod lyrics;
 mod models;
 mod player;
 mod spectrum;
@@ -68,54 +67,13 @@ mod tests {
 
     use crate::audio_engine::{EqFilterChain, FFT_SIZE, OpusSafeDecoder, SPECTRUM_BANDS, SpectrumAnalyzer};
     use crate::equalizer::{compute_preamp_db, get_eq_preset, next_eq_preset_id};
-    use crate::lyrics::{active_lyric_index, active_word_index, parse_enhanced_lrc, parse_lrc, parse_ttml};
     use crate::models::{
         AppSettings, ArtistStat, LoopMode, SongCredit, SongInfo, StatsSummary, Track, TrackStat,
         format_seconds, parse_duration_str,
     };
     use crate::theme::{ThemeManager, beatline_theme, oxide_theme, walzer_theme};
     use crate::ui::render::draw_ui;
-    use crate::ui::{ModalMode, SidePanelMode, UiAppState, ViewId};
-
-    #[test]
-    fn test_lyrics_closed_by_default_and_revamped_bento_renders() {
-        let mut st = UiAppState::new(AppSettings::default());
-        assert_eq!(st.side_panel, SidePanelMode::None);
-        st.active_view = ViewId::NowPlaying;
-        st.current_track = Some(Track {
-            id: "t1".into(),
-            title: "Resonance".into(),
-            artist: "HOME".into(),
-            album: "Odyssey".into(),
-            duration: "03:32".into(),
-            duration_seconds: 212,
-            ..Default::default()
-        });
-        st.is_playing = true;
-        st.pos = 24.5;
-        st.duration = 212.0;
-        st.anim.tick(true, false, 24.5, 212.0, 1.0);
-        st.anim.push_levels(-2.4, -3.1);
-
-        let backend = TestBackend::new(150, 42);
-        let mut term = Terminal::new(backend).unwrap();
-        let tm = ThemeManager::new("beatline");
-        term.draw(|f| draw_ui(f, &mut st, &tm.current_theme)).unwrap();
-
-        let buf = term.backend().buffer();
-        let text: String = buf
-            .content()
-            .chunks(150)
-            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(text.contains("TAPE DECK"));
-        assert!(text.contains("SIGNAL · CH 01"));
-        assert!(text.contains("03 · ARRANGEMENT"));
-        assert!(text.contains("VU Meters"));
-        assert!(text.contains("Live Spectrum Visualizer"));
-        assert!(!text.contains("Fetching synced lyrics"));
-    }
+    use crate::ui::{ModalMode, UiAppState, ViewId};
 
     #[test]
     fn test_revamped_player_bar_and_3pane_chrome_renders_cleanly() {
@@ -303,22 +261,5 @@ mod tests {
         st.modal = ModalMode::Help;
         let help_txt = render_view(&mut st);
         assert!(help_txt.contains("KEYBINDINGS"));
-    }
-
-    #[test]
-    fn test_lyrics_parsers_and_sync() {
-        let lrc = parse_lrc("[00:05.50]First line\n[00:12.00]Second line");
-        assert_eq!(lrc.len(), 2);
-        assert_eq!(active_lyric_index(&lrc, 6.0, 0), Some(0));
-
-        let enh = parse_enhanced_lrc("[00:10.00]<00:10.00>Hello <00:10.50>world");
-        assert_eq!(enh.len(), 1);
-        assert_eq!(enh[0].words.len(), 2);
-        assert_eq!(active_word_index(&enh[0], 10.6, 0), Some(1));
-
-        let ttml = r#"<tt><body><div><p begin="1.0s"><span begin="1.0s" end="1.4s">Hi</span><span begin="1.5s" end="2.0s">there</span></p></div></body></tt>"#;
-        let parsed_ttml = parse_ttml(ttml);
-        assert_eq!(parsed_ttml.len(), 1);
-        assert_eq!(parsed_ttml[0].words.len(), 2);
     }
 }

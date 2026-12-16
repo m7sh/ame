@@ -96,39 +96,6 @@ pub struct ResolvedStream {
     pub cached_path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LyricWord {
-    pub start_ms: u64,
-    pub end_ms: u64,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LyricLine {
-    pub time_ms: Option<u64>,
-    pub text: String,
-    #[serde(default)]
-    pub words: Vec<LyricWord>,
-    #[serde(default)]
-    pub is_gap: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct LyricsResult {
-    #[serde(default)]
-    pub lines: Vec<LyricLine>,
-    #[serde(default)]
-    pub synced: bool,
-    #[serde(default)]
-    pub source: String,
-}
-
-impl LyricsResult {
-    pub fn word_synced(&self) -> bool {
-        self.synced && self.lines.iter().any(|l| !l.words.is_empty())
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct SongCredit {
     pub role: String,

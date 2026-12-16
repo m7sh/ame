@@ -437,37 +437,6 @@ impl StatsStore {
     }
 }
 
-pub struct LyricsOffsetStore {
-    path: PathBuf,
-    offsets: HashMap<String, i64>,
-}
-
-impl LyricsOffsetStore {
-    pub fn load_default() -> Self {
-        let path = data_dir().join("lyrics_offsets.json");
-        let offsets = fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<HashMap<String, i64>>(&s).ok())
-            .unwrap_or_default();
-        Self { path, offsets }
-    }
-
-    pub fn get(&self, track_id: &str) -> i64 {
-        *self.offsets.get(track_id).unwrap_or(&0)
-    }
-
-    pub fn adjust(&mut self, track_id: &str, delta_ms: i64) -> i64 {
-        let next = (self.get(track_id) + delta_ms).clamp(-15_000, 15_000);
-        if next == 0 {
-            self.offsets.remove(track_id);
-        } else {
-            self.offsets.insert(track_id.to_string(), next);
-        }
-        atomic_write_json(&self.path, &self.offsets);
-        next
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct HomeBundleCache {
     pub recs: Vec<Track>,

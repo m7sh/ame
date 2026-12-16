@@ -8,8 +8,8 @@ use image::DynamicImage;
 use ratatui::layout::Rect;
 
 use crate::models::{
-    Album, AppSettings, Artist, Category, LoopMode, LyricsResult, Playlist, ResolvedStream,
-    SongInfo, StatsSummary, Track,
+    Album, AppSettings, Artist, Category, LoopMode, Playlist, ResolvedStream, SongInfo,
+    StatsSummary, Track,
 };
 use crate::ui::walzer::AnimState;
 
@@ -24,8 +24,6 @@ pub enum ViewId {
     Search,
     Library,
     Queue,
-    Lyrics,
-    NowPlaying,
     Equalizer,
     Stats,
     Settings,
@@ -38,18 +36,11 @@ impl ViewId {
         ("F3", "Search", ViewId::Search),
         ("F4", "Library", ViewId::Library),
         ("F5", "Queue", ViewId::Queue),
-        ("F6", "Lyrics", ViewId::Lyrics),
-        ("F7", "Dossier", ViewId::NowPlaying),
+        ("F6", "Radio", ViewId::Radio),
+        ("F7", "Stats", ViewId::Stats),
         ("F8", "EQ", ViewId::Equalizer),
         ("F9", "Prefs", ViewId::Settings),
     ];
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SidePanelMode {
-    None,
-    Lyrics,
-    Queue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,14 +62,8 @@ pub enum ClickAction {
     ToggleFav,
     CycleLoop,
     CycleCrossfade,
-    ToggleLoudness,
-    CycleSpeed,
     CycleEq,
     SelectEqPreset(usize),
-    ToggleSkipSilence,
-    ToggleTint,
-    MaximizeNowPlaying,
-    MinimizeNowPlaying,
     OpenArtist,
     OpenAlbum,
     OpenSongInfo,
@@ -86,7 +71,6 @@ pub enum ClickAction {
     SetVolume,
     SelectTableRow(usize),
     SelectRecRow(usize),
-    SeekToSec(f64),
     CloseModal,
     FocusSearch,
     OpenHelp,
@@ -100,8 +84,6 @@ pub struct ClickTarget {
 
 pub struct UiAppState {
     pub active_view: ViewId,
-    pub prev_browse_view: ViewId,
-    pub side_panel: SidePanelMode,
     pub modal: ModalMode,
     pub show_sidebar: bool,
     pub visualizer_on: bool,
@@ -190,12 +172,6 @@ pub struct UiAppState {
     pub sleep_remaining_s: u64,
 
     pub artwork: Option<DynamicImage>,
-    pub lyrics: LyricsResult,
-    pub lyrics_loading: bool,
-    pub lyrics_offset_ms: i64,
-    pub active_lyric_idx: Option<usize>,
-    pub active_word_idx: Option<usize>,
-    pub word_lit_ts: HashMap<(usize, usize), Instant>,
 
     pub song_info: Option<SongInfo>,
     pub anim: AnimState,
@@ -206,9 +182,6 @@ impl UiAppState {
     pub fn new(settings: AppSettings) -> Self {
         Self {
             active_view: ViewId::Home,
-            prev_browse_view: ViewId::Home,
-            // Lyrics panel is CLOSED by default as requested
-            side_panel: SidePanelMode::None,
             modal: ModalMode::None,
             show_sidebar: settings.show_sidebar,
             visualizer_on: settings.visualizer_enabled,
@@ -280,12 +253,6 @@ impl UiAppState {
             loop_mode: LoopMode::Off,
             sleep_remaining_s: 0,
             artwork: None,
-            lyrics: LyricsResult::default(),
-            lyrics_loading: false,
-            lyrics_offset_ms: 0,
-            active_lyric_idx: None,
-            active_word_idx: None,
-            word_lit_ts: HashMap::new(),
             song_info: None,
             anim: AnimState::default(),
             clicks: Vec::new(),
@@ -376,11 +343,9 @@ impl UiAppState {
                 _ => self.stats_summary.top_artists.len(),
             },
             ViewId::Queue => self.queue.len(),
-            ViewId::Lyrics => self.lyrics.lines.len(),
             ViewId::Equalizer => crate::equalizer::EQ_PRESETS.len(),
             ViewId::Stats => self.stats_summary.top_tracks.len(),
             ViewId::Settings => 14,
-            ViewId::NowPlaying => 0,
         }
     }
 
@@ -424,9 +389,6 @@ impl UiAppState {
     }
 
     pub fn switch_view(&mut self, view: ViewId) {
-        if view != ViewId::NowPlaying {
-            self.prev_browse_view = view;
-        }
         self.active_view = view;
         self.search_focused = false;
     }

@@ -18,18 +18,16 @@ use tokio::sync::mpsc;
 use crate::audio_cache::AudioCache;
 use crate::equalizer::{EQ_PRESETS, get_eq_preset};
 use crate::integrations::{ListenBrainzClient, update_discord_presence};
-use crate::lyrics::{LyricsManager, active_lyric_index, active_word_index};
-use crate::models::{Album, Artist, Category, LyricsResult, Playlist, SongInfo, Track};
+use crate::models::{Album, Artist, Category, Playlist, SongInfo, Track};
 use crate::player::{PlayerEvent, RustPlayer};
 use crate::spectrum::ArtworkCache;
 use crate::storage::{
-    FavouritesStore, HomeBundleCache, LyricsOffsetStore, RecentHistoryStore, SettingsStore,
-    StatsStore,
+    FavouritesStore, HomeBundleCache, RecentHistoryStore, SettingsStore, StatsStore,
 };
 use crate::stream_resolver::StreamResolver;
 use crate::theme::ThemeManager;
 use crate::ui::render::draw_ui;
-use crate::ui::{ClickAction, ModalMode, SidePanelMode, UiAppState, ViewId};
+use crate::ui::{ClickAction, ModalMode, UiAppState, ViewId};
 use crate::ytmusic::{YtMusicClient, is_spotify_playlist_url};
 
 const SLEEP_PRESETS_MIN: [u64; 5] = [0, 15, 30, 45, 60];
@@ -48,7 +46,6 @@ enum BgMsg {
     RadioLoaded(Track, Result<Vec<Track>, String>, bool),
     AutoplayLoaded(Result<Vec<Track>, String>),
     ArtworkLoaded(String, Option<DynamicImage>),
-    LyricsLoaded(String, LyricsResult),
     SongInfoLoaded(String, SongInfo),
 }
 
@@ -57,7 +54,6 @@ pub async fn run_app() -> anyhow::Result<()> {
     let mut fav_store = FavouritesStore::load_default();
     let mut recent_store = RecentHistoryStore::load_default();
     let mut stats_store = StatsStore::load_default();
-    let mut offsets_store = LyricsOffsetStore::load_default();
     let mut theme_mgr = ThemeManager::new(&settings_store.data.theme_mode);
 
     let http = reqwest::Client::builder()
@@ -67,7 +63,6 @@ pub async fn run_app() -> anyhow::Result<()> {
     let audio_cache = AudioCache::new(http.clone());
     let resolver = StreamResolver::new(http.clone(), audio_cache);
     let ytm = YtMusicClient::new(http.clone());
-    let lyrics_mgr = LyricsManager::new(http.clone(), ytm.clone());
     let artwork_cache = ArtworkCache::new(http.clone());
 
     let (tx, mut rx) = mpsc::unbounded_channel::<BgMsg>();
@@ -212,7 +207,6 @@ pub async fn run_app() -> anyhow::Result<()> {
                                     &mut settings_store,
                                     &mut fav_store,
                                     &mut stats_store,
-                                    &mut offsets_store,
                                     &mut theme_mgr,
                                     &mut sleep_minutes,
                                     &mut sleep_deadline,
@@ -267,10 +261,7 @@ pub async fn run_app() -> anyhow::Result<()> {
                                 }
                                 listen_accum_s = 0.0;
                                 ui.artwork = None;
-                                ui.lyrics = LyricsResult::default();
-                                ui.active_lyric_idx = None;
-                                ui.active_word_idx = None;
-                                ui.word_lit_ts.clear();
+                                ui.artwork = None;
                                 ui.song_info = None;
 
                                 if let Some(tr) = &tr_opt {
@@ -278,7 +269,6 @@ pub async fn run_app() -> anyhow::Result<()> {
                                     recent_store.record(tr);
                                     ui.home_recent = recent_store.all();
                                     lb_client.submit_playing_now(tr);
-                                    ui.lyrics_offset_ms = offsets_store.get(&tr.id);
 
                                     if let Some(cached_art) = artwork_cache.get_cached(&tr.id) {
                                         if ui.dynamic_tint {
@@ -296,21 +286,6 @@ pub async fn run_app() -> anyhow::Result<()> {
                                         });
                                     } else if ui.dynamic_tint {
                                         theme_mgr.apply_artwork_tint(None);
-                                    }
-
-                                    // Fetch lyrics quietly in background (lyrics panel stays closed by default)
-                                    if let Some(cached_l) = lyrics_mgr.get_cached(tr) {
-                                        ui.lyrics = cached_l;
-                                        ui.lyrics_loading = false;
-                                    } else {
-                                        ui.lyrics_loading = true;
-                                        let lm = lyrics_mgr.clone();
-                                        let tx_l = tx.clone();
-                                        let tr_c = tr.clone();
-                                        tokio::spawn(async move {
-                                            let res = lm.fetch(&tr_c).await;
-                                            let _ = tx_l.send(BgMsg::LyricsLoaded(tr_c.id, res));
-                                        });
                                     }
                                 } else if ui.dynamic_tint {
                                     theme_mgr.apply_artwork_tint(None);
@@ -351,19 +326,6 @@ pub async fn run_app() -> anyhow::Result<()> {
                             ui.pos = pos;
                             ui.duration = duration;
                             ui.anim.last_progress_ts = Instant::now();
-                            if ui.lyrics.synced && !ui.lyrics.lines.is_empty() {
-                                let new_l = active_lyric_index(&ui.lyrics.lines, pos, ui.lyrics_offset_ms);
-                                let new_w = new_l.and_then(|li| {
-                                    active_word_index(&ui.lyrics.lines[li], pos, ui.lyrics_offset_ms)
-                                });
-                                if new_l != ui.active_lyric_idx || new_w != ui.active_word_idx {
-                                    if let (Some(li), Some(wi)) = (ui.active_lyric_idx, ui.active_word_idx) {
-                                        ui.word_lit_ts.insert((li, wi), Instant::now());
-                                    }
-                                    ui.active_lyric_idx = new_l;
-                                    ui.active_word_idx = new_w;
-                                }
-                            }
                         }
                         PlayerEvent::QueueChanged(q) => {
                             ui.queue = q;
@@ -513,7 +475,6 @@ pub async fn run_app() -> anyhow::Result<()> {
                             ui.radio_tracks = filtered.clone();
                             if autoplay_now {
                                 player.play_with_queue(seed, filtered).await;
-                                ui.switch_view(ViewId::NowPlaying);
                             }
                         }
                     }
@@ -533,12 +494,6 @@ pub async fn run_app() -> anyhow::Result<()> {
                                 theme_mgr.apply_artwork_tint(img_opt.as_ref());
                             }
                             ui.artwork = img_opt;
-                        }
-                    }
-                    BgMsg::LyricsLoaded(tid, res) => {
-                        if ui.current_track.as_ref().map(|t| t.id.as_str()) == Some(tid.as_str()) {
-                            ui.lyrics_loading = false;
-                            ui.lyrics = res;
                         }
                     }
                     BgMsg::SongInfoLoaded(tid, info) => {
@@ -573,7 +528,6 @@ async fn handle_key(
     settings_store: &mut SettingsStore,
     fav_store: &mut FavouritesStore,
     stats_store: &mut StatsStore,
-    offsets_store: &mut LyricsOffsetStore,
     theme_mgr: &mut ThemeManager,
     sleep_minutes: &mut u64,
     sleep_deadline: &mut Option<Instant>,
@@ -666,32 +620,6 @@ async fn handle_key(
                 ui.notify(format!("sleep timer · {}m", *sleep_minutes));
             }
         }
-        KeyCode::Char('<') => {
-            if let Some(tr) = &ui.current_track {
-                ui.lyrics_offset_ms = offsets_store.adjust(&tr.id, -250);
-                ui.notify(format!("lyrics offset · {:+.2}s", ui.lyrics_offset_ms as f64 / 1000.0));
-            }
-        }
-        KeyCode::Char('>') => {
-            if let Some(tr) = &ui.current_track {
-                ui.lyrics_offset_ms = offsets_store.adjust(&tr.id, 250);
-                ui.notify(format!("lyrics offset · {:+.2}s", ui.lyrics_offset_ms as f64 / 1000.0));
-            }
-        }
-        KeyCode::Char('L') => {
-            ui.side_panel = if ui.side_panel == SidePanelMode::Lyrics {
-                SidePanelMode::None
-            } else {
-                SidePanelMode::Lyrics
-            };
-        }
-        KeyCode::Char('O') => {
-            ui.side_panel = if ui.side_panel == SidePanelMode::Queue {
-                SidePanelMode::None
-            } else {
-                SidePanelMode::Queue
-            };
-        }
         KeyCode::Char('D') => {
             ui.dynamic_tint = !ui.dynamic_tint;
             settings_store.data.dynamic_art_tint = ui.dynamic_tint;
@@ -757,15 +685,13 @@ async fn handle_key(
         }
         KeyCode::F(6) => {
             ui.center_focus_recs = false;
-            ui.switch_view(ViewId::Lyrics);
+            ui.switch_view(ViewId::Radio);
         }
-        KeyCode::F(7) | KeyCode::Char('w') => {
-            if ui.active_view == ViewId::NowPlaying {
-                let prev = ui.prev_browse_view;
-                ui.switch_view(prev);
-            } else {
-                ui.switch_view(ViewId::NowPlaying);
-            }
+        KeyCode::F(7) => {
+            ui.center_focus_recs = false;
+            let p = match ui.stats_period { 1 => "today", 2 => "all", _ => "month" };
+            ui.stats_summary = stats_store.summary(p);
+            ui.switch_view(ViewId::Stats);
         }
         KeyCode::F(8) => {
             ui.center_focus_recs = false;
@@ -800,14 +726,7 @@ async fn handle_key(
             ui.notify("stopped");
         }
         KeyCode::Esc => {
-            if ui.active_view == ViewId::NowPlaying {
-                if ui.side_panel != SidePanelMode::None {
-                    ui.side_panel = SidePanelMode::None;
-                } else {
-                    let prev = ui.prev_browse_view;
-                    ui.switch_view(prev);
-                }
-            } else if matches!(ui.active_view, ViewId::PlaylistDetail | ViewId::ArtistDetail | ViewId::MoodDetail) {
+            if matches!(ui.active_view, ViewId::PlaylistDetail | ViewId::ArtistDetail | ViewId::MoodDetail) {
                 ui.switch_view(ViewId::Home);
             }
         }
@@ -943,7 +862,6 @@ async fn handle_key(
             if !list.is_empty() {
                 let first = list.remove(0);
                 player.play_with_queue(first, list).await;
-                ui.switch_view(ViewId::NowPlaying);
             }
         }
         KeyCode::Char('R') => {
@@ -1091,12 +1009,6 @@ async fn handle_mouse(
         ClickAction::CycleCrossfade => {
             player.cycle_crossfade().await;
         }
-        ClickAction::ToggleLoudness => {
-            player.toggle_loudness().await;
-        }
-        ClickAction::CycleSpeed => {
-            player.cycle_speed().await;
-        }
         ClickAction::CycleEq => {
             player.cycle_eq().await;
         }
@@ -1106,20 +1018,6 @@ async fn handle_mouse(
                 player.set_eq_preset_id(p.id).await;
                 ui.notify(format!("eq · {}", p.label));
             }
-        }
-        ClickAction::ToggleSkipSilence => {
-            player.toggle_skip_silence().await;
-        }
-        ClickAction::ToggleTint => {
-            ui.dynamic_tint = !ui.dynamic_tint;
-            settings_store.data.dynamic_art_tint = ui.dynamic_tint;
-            settings_store.save();
-            theme_mgr.apply_artwork_tint(if ui.dynamic_tint { ui.artwork.as_ref() } else { None });
-        }
-        ClickAction::MaximizeNowPlaying => ui.switch_view(ViewId::NowPlaying),
-        ClickAction::MinimizeNowPlaying => {
-            let prev = ui.prev_browse_view;
-            ui.switch_view(prev);
         }
         ClickAction::OpenArtist => open_current_artist(ui, ytm, tx),
         ClickAction::OpenAlbum => open_current_album(ui, ytm, tx),
@@ -1133,7 +1031,6 @@ async fn handle_mouse(
             let vol = (frac * 100.0).round().clamp(0.0, 100.0) as u8;
             player.set_volume(vol).await;
         }
-        ClickAction::SeekToSec(sec) => player.seek_to(sec).await,
         ClickAction::SelectTableRow(idx) => {
             ui.center_focus_recs = false;
             ui.set_cursor(idx);
@@ -1250,7 +1147,6 @@ async fn activate_selected_row(
 
     if ui.active_view == ViewId::Queue {
         player.play_from_queue(cur).await;
-        ui.switch_view(ViewId::NowPlaying);
         return;
     }
 
@@ -1259,7 +1155,6 @@ async fn activate_selected_row(
         let tr = tracks[cur].clone();
         let rest: Vec<Track> = tracks.into_iter().skip(cur + 1).collect();
         player.play_with_queue(tr, rest).await;
-        ui.switch_view(ViewId::NowPlaying);
         return;
     }
 

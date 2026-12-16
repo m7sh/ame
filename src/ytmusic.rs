@@ -467,61 +467,6 @@ impl YtMusicClient {
         Ok(tracks)
     }
 
-    pub async fn get_ytm_lyrics_text(&self, video_id: &str) -> Option<(String, Vec<(u64, u64, String)>)> {
-        let next = self
-            .post("next", json!({ "videoId": video_id, "isAudioOnly": true }))
-            .await
-            .ok()?;
-        let mut endpoints = Vec::new();
-        collect_objects_with_key(&next, "browseEndpoint", &mut endpoints);
-        let lyrics_id = endpoints.into_iter().find_map(|ep| {
-            let bid = ep["browseId"].as_str()?;
-            if bid.starts_with("MPLYt") {
-                Some(bid.to_string())
-            } else {
-                None
-            }
-        })?;
-        let data = self.browse(&lyrics_id, None).await.ok()?;
-
-        // Check timed lyrics first
-        let mut timed_lines = Vec::new();
-        let mut timed_nodes = Vec::new();
-        collect_objects_with_key(&data, "timedLyricsData", &mut timed_nodes);
-        if let Some(arr) = timed_nodes.first().and_then(|v| v.as_array()) {
-            for entry in arr {
-                let text = entry["lyricLine"].as_str().unwrap_or("").trim().to_string();
-                let start = entry["cueRange"]["startTimeMilliseconds"]
-                    .as_str()
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .or_else(|| entry["cueRange"]["startTimeMilliseconds"].as_u64())
-                    .unwrap_or(0);
-                let end = entry["cueRange"]["endTimeMilliseconds"]
-                    .as_str()
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .or_else(|| entry["cueRange"]["endTimeMilliseconds"].as_u64())
-                    .unwrap_or(start + 3000);
-                if !text.is_empty() {
-                    timed_lines.push((start, end, text));
-                }
-            }
-        }
-        if !timed_lines.is_empty() {
-            return Some((String::new(), timed_lines));
-        }
-
-        let mut desc_nodes = Vec::new();
-        collect_objects_with_key(&data, "musicDescriptionShelfRenderer", &mut desc_nodes);
-        for d in desc_nodes {
-            if let Some(txt) = extract_runs_text(&d["description"]) {
-                if !txt.trim().is_empty() {
-                    return Some((txt, Vec::new()));
-                }
-            }
-        }
-        None
-    }
-
     pub async fn get_song_info(&self, video_id: &str, track: &Track) -> SongInfo {
         let mut info = SongInfo {
             album: track.album.clone(),

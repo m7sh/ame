@@ -5,32 +5,6 @@ use std::time::SystemTime;
 use image::DynamicImage;
 use ratatui::style::Color;
 
-pub const WALZER_TRACK_PALETTE: [(u8, u8, u8); 10] = [
-    (0xf0, 0x62, 0x62), // red
-    (0xe9, 0xcb, 0x47), // yellow
-    (0x82, 0xd6, 0x4e), // green
-    (0x3f, 0xd3, 0xa6), // teal
-    (0x4c, 0xab, 0xf2), // sky
-    (0x8f, 0x78, 0xf4), // violet
-    (0xe2, 0x5f, 0xd2), // magenta
-    (0xf5, 0x94, 0x4a), // orange
-    (0xc4, 0xe0, 0x4a), // lime
-    (0x5f, 0x86, 0xf2), // blue
-];
-
-pub const OXIDE_TRACK_PALETTE: [(u8, u8, u8); 10] = [
-    (0x4f, 0xc2, 0x92), // verdigris
-    (0xe0, 0xa0, 0x5f), // oxide amber
-    (0xf3, 0x75, 0x65), // vermilion
-    (0xe7, 0xd5, 0xb9), // bone kraft
-    (0x7f, 0xad, 0x75), // sage
-    (0x5a, 0xa5, 0xaa), // oxide cyan
-    (0xf2, 0xc2, 0x7e), // warm brass
-    (0xc2, 0x52, 0x47), // rust red
-    (0xb7, 0xa4, 0xb7), // plum
-    (0x32, 0x99, 0x75), // deep verdigris
-];
-
 pub fn parse_hex(hex: &str) -> Option<(u8, u8, u8)> {
     let s = hex.trim().trim_start_matches('#');
     if s.len() < 6 {
@@ -50,15 +24,6 @@ pub fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), f: f32) -> (u8, u8, u8) {
     let f = f.clamp(0.0, 1.0);
     let mix = |x: u8, y: u8| -> u8 { (x as f32 + (y as f32 - x as f32) * f).round() as u8 };
     (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
-}
-
-pub fn track_hue(index: usize, mode: &str) -> (u8, u8, u8) {
-    let pal = if mode == "walzer" {
-        &WALZER_TRACK_PALETTE
-    } else {
-        &OXIDE_TRACK_PALETTE
-    };
-    pal[index % pal.len()]
 }
 
 #[derive(Debug, Clone)]

@@ -7,10 +7,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Row, Table,
 use crate::equalizer::{EQ_BANDS_HZ, EQ_PRESETS, get_eq_preset};
 use crate::models::{LoopMode, Track, format_seconds};
 use crate::theme::{ThemeColors, lerp_rgb, rgb};
-use crate::ui::walzer::{
-    BrailleCanvas, draw_reel, draw_ridgeline_lines, reel_radii, render_arrangement_lines,
-    render_halfblock_art,
-};
+use crate::ui::walzer::render_halfblock_art;
 use crate::ui::{ClickAction, ClickTarget, ModalMode, UiAppState, ViewId};
 use crate::ytmusic::is_spotify_playlist_url;
 
@@ -495,8 +492,6 @@ fn draw_center_pane(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: R
         }
         ViewId::Library => "Your Library".to_string(),
         ViewId::Queue => "Playback Queue".to_string(),
-        ViewId::Lyrics => "Lyrics · Synced View".to_string(),
-        ViewId::NowPlaying => "Spectrum & Tape Deck Studio".to_string(),
         ViewId::Equalizer => "Equalizer · 7-Band Parametric DSP".to_string(),
         ViewId::Stats => "Replay Stats & Listening Telemetry".to_string(),
         ViewId::Settings => "Settings · Console Control Bay".to_string(),
@@ -509,21 +504,9 @@ fn draw_center_pane(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: R
         return;
     }
 
-    // Specialized Center Views
-    match st.active_view {
-        ViewId::NowPlaying => {
-            draw_now_playing_bento(f, st, t, inner);
-            return;
-        }
-        ViewId::Lyrics => {
-            draw_center_lyrics_view(f, st, t, inner);
-            return;
-        }
-        ViewId::Equalizer => {
-            draw_equalizer_view(f, st, t, inner);
-            return;
-        }
-        _ => {}
+    if st.active_view == ViewId::Equalizer {
+        draw_equalizer_view(f, st, t, inner);
+        return;
     }
 
     // Search bar or subtab header strip inside Center Pane
@@ -1223,36 +1206,7 @@ fn draw_recommendations_split(f: &mut Frame, st: &mut UiAppState, t: &ThemeColor
     }
 }
 
-// ── Dedicated [F6] Lyrics & [F8] Equalizer Center Views ──────────────────────
-
-fn draw_center_lyrics_view(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rect) {
-    let bg_c = c(t.panel);
-    let inner = Rect::new(area.x + 2, area.y + 1, area.width.saturating_sub(4), area.height.saturating_sub(2));
-    if inner.height < 4 {
-        return;
-    }
-
-    let mut hdr_spans = vec![
-        Span::styled(" LYRICS ", Style::default().fg(c(t.ink)).bg(c(t.accent)).add_modifier(Modifier::BOLD)),
-        Span::styled(
-            st.current_track
-                .as_ref()
-                .map(|tr| format!("  {} — {}", tr.title, tr.artist))
-                .unwrap_or_else(|| "  No active track".to_string()),
-            Style::default().fg(c(t.foreground)).bg(bg_c).add_modifier(Modifier::BOLD),
-        ),
-    ];
-    if !st.lyrics.source.is_empty() {
-        hdr_spans.push(Span::styled(
-            format!("   [{} · {:+.2}s offset (< / >)]", st.lyrics.source, st.lyrics_offset_ms as f64 / 1000.0),
-            Style::default().fg(c(t.muted)).bg(bg_c),
-        ));
-    }
-    f.render_widget(Paragraph::new(Line::from(hdr_spans)), Rect::new(inner.x, inner.y, inner.width, 1));
-
-    let body = Rect::new(inner.x, inner.y + 2, inner.width, inner.height.saturating_sub(2));
-    draw_lyrics_body(f, st, t, body, bg_c);
-}
+// ── Dedicated [F8] Equalizer Center View ────────────────────────────────────
 
 fn draw_equalizer_view(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rect) {
     let bg_c = c(t.panel);
@@ -1409,9 +1363,18 @@ fn draw_right_now_playing(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, a
         if let Some(img) = &st.artwork {
             render_halfblock_art(img, art_rect, f.buffer_mut(), t.panel);
         } else {
-            draw_placeholder_synth_sun(f, t, art_rect, st.anim.phase);
+            let cy = art_rect.height / 2;
+            let mut ph_lines = Vec::with_capacity(art_rect.height as usize);
+            for row in 0..art_rect.height {
+                if row == cy {
+                    ph_lines.push(Line::from(Span::styled("♪", Style::default().fg(c(t.accent)).bg(c(t.surface)).add_modifier(Modifier::BOLD))).centered());
+                } else {
+                    ph_lines.push(Line::from(""));
+                }
+            }
+            f.render_widget(Paragraph::new(ph_lines).style(Style::default().bg(c(t.surface))), art_rect);
         }
-        push_click(st, art_rect, ClickAction::MaximizeNowPlaying);
+        push_click(st, art_rect, ClickAction::OpenSongInfo);
     }
 
     let bg_c = c(t.panel);
@@ -1460,44 +1423,6 @@ fn draw_right_now_playing(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, a
         push_click(st, Rect::new(meta_rect.x, meta_rect.y + 1, meta_rect.width, 1), ClickAction::OpenArtist);
         push_click(st, Rect::new(meta_rect.x, meta_rect.y + 2, meta_rect.width, 1), ClickAction::OpenAlbum);
     }
-}
-
-fn draw_placeholder_synth_sun(f: &mut Frame, t: &ThemeColors, area: Rect, phase: f32) {
-    let mut canvas = BrailleCanvas::new(area.width as usize, area.height as usize);
-    let cx = canvas.px_w as f32 * 0.5;
-    let cy = canvas.px_h as f32 * 0.44;
-    let r = (canvas.px_w.min(canvas.px_h) as f32 * 0.36).max(4.0);
-    for dy in -(r as isize)..=(r as isize) {
-        let y = (cy as isize + dy).max(0);
-        if y >= canvas.px_h as isize {
-            continue;
-        }
-        // Scanline slice near bottom half of sun
-        if dy > 2 && ((dy + (phase * 2.0) as isize) % 3 == 0) {
-            continue;
-        }
-        let span = (r * r - (dy as f32 * dy as f32)).max(0.0).sqrt() as isize;
-        let col = lerp_rgb(t.accent, t.danger, ((dy as f32 + r) / (2.0 * r)).clamp(0.0, 1.0));
-        for x in (cx as isize - span)..=(cx as isize + span) {
-            canvas.set_px(x, y, col, 2);
-        }
-    }
-    let horizon = (canvas.px_h as f32 * 0.72) as isize;
-    for gy in (horizon..canvas.px_h as isize).step_by(3) {
-        canvas.line(0, gy, canvas.px_w as isize - 1, gy, t.primary, 1);
-    }
-    let lines: Vec<Line> = canvas
-        .to_lines(t.panel, t.accent)
-        .into_iter()
-        .map(|row| {
-            Line::from(
-                row.into_iter()
-                    .map(|(ch, fg)| Span::styled(ch.to_string(), Style::default().fg(fg).bg(c(t.panel))))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .collect();
-    f.render_widget(Paragraph::new(lines), area);
 }
 
 fn draw_vu_meters_card(f: &mut Frame, st: &UiAppState, t: &ThemeColors, area: Rect) {
@@ -1758,10 +1683,10 @@ fn draw_bottom_fn_strip(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, are
         ("F3", "Search", Some(ViewId::Search)),
         ("F4", "Library", Some(ViewId::Library)),
         ("F5", "Queue", Some(ViewId::Queue)),
-        ("F6", "Lyrics", Some(ViewId::Lyrics)),
-        ("F7", "Spectrum", Some(ViewId::NowPlaying)),
+        ("F6", "Radio", Some(ViewId::Radio)),
+        ("F7", "Stats", Some(ViewId::Stats)),
         ("F8", "EQ", Some(ViewId::Equalizer)),
-        ("F9", "Settings", Some(ViewId::Settings)),
+        ("F9", "Prefs", Some(ViewId::Settings)),
         ("?", "Help", None),
     ];
     let mut spans = vec![Span::styled(" ", Style::default().bg(bg_c))];
@@ -1809,256 +1734,9 @@ fn view_label(v: ViewId) -> &'static str {
         ViewId::Search => "Search",
         ViewId::Library => "Library",
         ViewId::Queue => "Queue",
-        ViewId::Lyrics => "Lyrics",
-        ViewId::NowPlaying => "Spectrum & Tape",
         ViewId::Equalizer => "Equalizer",
         ViewId::Stats => "Replay Stats",
         ViewId::Settings => "Settings",
-    }
-}
-
-// ── Walzer Audio Dossier (F7 / w) ────────────────────────────────────────────
-
-fn draw_now_playing_bento(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rect) {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(10),
-            Constraint::Length(3),
-            Constraint::Length(3),
-        ])
-        .split(area);
-
-    let mid = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(48), Constraint::Length(1), Constraint::Percentage(51)])
-        .split(rows[0]);
-
-    draw_tape_deck_card(f, st, t, mid[0]);
-    draw_ridgeline_card(f, st, t, mid[2]);
-    draw_arrangement_card(f, st, t, rows[1]);
-    draw_transport_deck(f, st, t, rows[2]);
-}
-
-fn draw_tape_deck_card(f: &mut Frame, st: &UiAppState, t: &ThemeColors, area: Rect) {
-    let sbg = c(t.surface);
-    f.render_widget(Block::default().style(Style::default().bg(sbg)), area);
-    if area.width < 22 || area.height < 7 {
-        return;
-    }
-
-    let hdr = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
-    let rpm_s = if st.is_playing && !st.is_paused {
-        format!("TAPE DECK · {:.2}×", st.speed)
-    } else if st.is_paused {
-        "TAPE DECK · PAUSED".to_string()
-    } else {
-        "TAPE DECK · STANDBY".to_string()
-    };
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(rpm_s, Style::default().fg(c(t.muted)).bg(sbg).add_modifier(Modifier::BOLD)))),
-        hdr,
-    );
-
-    let canvas_area = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), area.height.saturating_sub(3));
-    if canvas_area.width >= 22 && canvas_area.height >= 5 {
-        let active = st.is_playing && !st.is_paused;
-        let eff = st.anim.effective_pos(st.is_playing, st.is_paused, st.pos, st.duration, st.speed);
-        let prog = if st.duration > 0.0 { (eff / st.duration).clamp(0.0, 1.0) as f32 } else { 0.35 };
-        let (rl_base, rr_base) = reel_radii(prog);
-        let left_grid = draw_reel(t, rl_base, st.anim.angle_l, active);
-        let right_grid = draw_reel(t, rr_base, st.anim.angle_r, active);
-
-        let rows_count = left_grid.len().min(canvas_area.height as usize);
-        let bridge_gap = (canvas_area.width as usize).saturating_sub(20).min(12);
-        let mut lines = Vec::with_capacity(rows_count);
-        for r in 0..rows_count {
-            let mut spans = Vec::new();
-            for &(ch, fg) in &left_grid[r] {
-                spans.push(Span::styled(ch.to_string(), Style::default().fg(fg).bg(sbg)));
-            }
-            if bridge_gap > 0 {
-                let br_ch = if r == 0 || r + 1 == rows_count { "─" } else { " " };
-                spans.push(Span::styled(br_ch.repeat(bridge_gap), Style::default().fg(c(t.border)).bg(sbg)));
-            }
-            for &(ch, fg) in &right_grid[r] {
-                spans.push(Span::styled(ch.to_string(), Style::default().fg(fg).bg(sbg)));
-            }
-            lines.push(Line::from(spans));
-        }
-        f.render_widget(Paragraph::new(lines).centered(), canvas_area);
-    }
-
-    let beat_y = area.y + area.height - 2;
-    let mut b_spans = Vec::new();
-    for step in 0..4 {
-        let on = step == st.anim.beat_idx && st.is_playing && !st.is_paused;
-        let col = if on { t.accent } else { t.chip };
-        b_spans.push(Span::styled(if on { " ▬ " } else { " ─ " }, Style::default().fg(c(col)).bg(sbg).add_modifier(Modifier::BOLD)));
-    }
-    f.render_widget(Paragraph::new(Line::from(b_spans)).centered(), Rect::new(area.x + 1, beat_y, area.width - 2, 1));
-}
-
-fn draw_ridgeline_card(f: &mut Frame, st: &UiAppState, t: &ThemeColors, area: Rect) {
-    let sbg = c(t.surface);
-    f.render_widget(Block::default().style(Style::default().bg(sbg)), area);
-    if area.width < 18 || area.height < 6 {
-        return;
-    }
-
-    let hdr = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
-    let pk = if st.anim.peak_hold > 0.05 { format!("{:+.1} dB", (st.anim.peak_hold * 24.0) - 24.0) } else { "LIVE".to_string() };
-    f.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("SIGNAL · CH 01  ", Style::default().fg(c(t.muted)).bg(sbg).add_modifier(Modifier::BOLD)),
-            Span::styled(pk, Style::default().fg(c(t.accent)).bg(sbg)),
-        ])),
-        hdr,
-    );
-
-    let wave_area = Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), area.height.saturating_sub(2));
-    let rows = draw_ridgeline_lines(t, &st.anim, wave_area.width as usize, wave_area.height as usize);
-    let p_lines: Vec<Line> = rows
-        .into_iter()
-        .map(|row| {
-            Line::from(
-                row.into_iter()
-                    .map(|(ch, fg)| Span::styled(ch.to_string(), Style::default().fg(fg).bg(sbg)))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .collect();
-    f.render_widget(Paragraph::new(p_lines), wave_area);
-}
-
-fn draw_arrangement_card(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rect) {
-    let sbg = c(t.surface);
-    f.render_widget(Block::default().style(Style::default().bg(sbg)), area);
-    if area.height < 2 || area.width < 18 {
-        return;
-    }
-
-    let eff = st.anim.effective_pos(st.is_playing, st.is_paused, st.pos, st.duration, st.speed);
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            " 03 · ARRANGEMENT",
-            Style::default().fg(c(t.muted)).bg(sbg).add_modifier(Modifier::BOLD),
-        ))),
-        Rect::new(area.x, area.y, area.width, 1),
-    );
-    let arr_lines = render_arrangement_lines(
-        t,
-        st.current_track.as_ref(),
-        &st.queue,
-        eff,
-        st.duration,
-        st.is_playing && !st.is_paused,
-        st.anim.energy,
-        area.width.saturating_sub(2) as usize,
-        2,
-    );
-    f.render_widget(
-        Paragraph::new(arr_lines),
-        Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 2.min(area.height - 1)),
-    );
-    push_click(st, area, ClickAction::SeekAt);
-}
-
-fn draw_transport_deck(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rect) {
-    let bg_c = c(t.panel);
-    f.render_widget(Block::default().style(Style::default().bg(bg_c)), area);
-    let btns = [
-        (" ⏮ ", c(t.foreground), c(t.chip), ClickAction::PrevTrack),
-        (if st.is_playing && !st.is_paused { " ⏸ " } else { " ▶ " }, c(t.ink), c(t.accent), ClickAction::TogglePlay),
-        (" ⏭ ", c(t.foreground), c(t.chip), ClickAction::NextTrack),
-        (" LOOP ", c(t.subtext), c(t.chip), ClickAction::CycleLoop),
-        (" XF ", c(t.subtext), c(t.chip), ClickAction::CycleCrossfade),
-        (" EQ ", c(t.primary), c(t.chip), ClickAction::CycleEq),
-        (" SPD ", c(t.subtext), c(t.chip), ClickAction::CycleSpeed),
-        (" NORM ", c(if st.loudness_norm { t.success } else { t.muted }), c(t.chip), ClickAction::ToggleLoudness),
-        (" SIL ", c(if st.skip_silence { t.success } else { t.muted }), c(t.chip), ClickAction::ToggleSkipSilence),
-        (" TINT ", c(if st.dynamic_tint { t.accent } else { t.muted }), c(t.chip), ClickAction::ToggleTint),
-        (" INFO ", c(t.foreground), c(t.chip), ClickAction::OpenSongInfo),
-        (" BACK ", c(t.subtext), c(t.chip), ClickAction::MinimizeNowPlaying),
-    ];
-    let mut spans = vec![Span::styled(" ", Style::default().bg(bg_c))];
-    let mut bx = area.x + 1;
-    for (lbl, fg, bg, act) in btns {
-        let w = lbl.chars().count() as u16;
-        if bx + w >= area.x + area.width {
-            break;
-        }
-        spans.push(Span::styled(lbl, Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD)));
-        push_click(st, Rect::new(bx, area.y + 1, w, 1), act);
-        spans.push(Span::styled(" ", Style::default().bg(bg_c)));
-        bx += w + 1;
-    }
-    f.render_widget(Paragraph::new(Line::from(spans)), Rect::new(area.x, area.y + 1, area.width, 1));
-}
-
-fn draw_lyrics_body(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, body: Rect, bg_c: Color) {
-    if st.lyrics_loading {
-        f.render_widget(
-            Paragraph::new(Line::from(Span::styled("Fetching synced lyrics…", Style::default().fg(c(t.muted))))).centered(),
-            body,
-        );
-        return;
-    }
-    if st.lyrics.lines.is_empty() {
-        f.render_widget(
-            Paragraph::new(Line::from(Span::styled("No lyrics found for this track", Style::default().fg(c(t.muted))))).centered(),
-            body,
-        );
-        return;
-    }
-
-    let eff = st.anim.effective_pos(st.is_playing, st.is_paused, st.pos, st.duration, st.speed);
-    let eff_ms = eff * 1000.0 + st.lyrics_offset_ms as f64;
-    let total = st.lyrics.lines.len();
-    let act = st.active_lyric_idx.unwrap_or(0).min(total.saturating_sub(1));
-    let win_h = body.height as usize;
-    let start = act.saturating_sub(win_h / 2).min(total.saturating_sub(win_h));
-    let end = (start + win_h).min(total);
-
-    for (row_offset, li) in (start..end).enumerate() {
-        let l = &st.lyrics.lines[li];
-        let ry = body.y + row_offset as u16;
-        let line_rect = Rect::new(body.x, ry, body.width, 1);
-
-        let rendered = if li == act && !l.words.is_empty() {
-            let mut spans = vec![Span::styled("▸ ", Style::default().fg(c(t.accent)).bg(bg_c).add_modifier(Modifier::BOLD))];
-            for (wi, w) in l.words.iter().enumerate() {
-                let w_col = if st.active_word_idx == Some(wi) {
-                    t.accent
-                } else if (w.start_ms as f64) <= eff_ms {
-                    t.foreground
-                } else {
-                    t.muted
-                };
-                spans.push(Span::styled(
-                    format!("{} ", w.text),
-                    Style::default().fg(c(w_col)).bg(bg_c).add_modifier(Modifier::BOLD),
-                ));
-            }
-            Line::from(spans)
-        } else if li == act {
-            Line::from(vec![
-                Span::styled("▸ ", Style::default().fg(c(t.accent)).bg(bg_c).add_modifier(Modifier::BOLD)),
-                Span::styled(l.text.clone(), Style::default().fg(c(t.accent)).bg(bg_c).add_modifier(Modifier::BOLD)),
-            ])
-        } else if l.is_gap {
-            Line::from(Span::styled("  ♪  •  •  ♪  ", Style::default().fg(c(t.muted)).bg(bg_c)))
-        } else {
-            let col = if li < act { t.muted } else { t.subtext };
-            Line::from(Span::styled(format!("  {}", l.text), Style::default().fg(c(col)).bg(bg_c)))
-        };
-
-        f.render_widget(Paragraph::new(rendered).centered(), line_rect);
-        if let Some(tms) = l.time_ms {
-            if tms > 0 {
-                push_click(st, line_rect, ClickAction::SeekToSec(tms as f64 / 1000.0));
-            }
-        }
     }
 }
 
@@ -2126,7 +1804,7 @@ fn draw_help_modal(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Re
     f.render_widget(blk, rect);
 
     let bindings = [
-        ("F1..F5", "Home/Expl/Search/Lib/Q", "F6..F9", "Lyrics/Spec/EQ/Settings"),
+        ("F1..F5", "Home/Expl/Search/Lib/Q", "F6..F9", "Radio/Stats/EQ/Prefs"),
         ("space", "Play / Pause", "j / k", "Move down / up"),
         ("n / p", "Next / Previous track", "Tab", "Switch split pane focus"),
         ("← / →", "Seek -5s / +5s", "[ / ]", "Switch sub-tab / period"),
@@ -2134,8 +1812,8 @@ fn draw_help_modal(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Re
         ("l / x", "Loop mode / Crossfade", "enter", "Play / Open highlighted"),
         ("N / C", "Loudness / Speed", "a / i", "Append / Play next"),
         ("E / M", "Cycle EQ / Skip silence", "A / P", "Queue all / Play all"),
-        ("L / R", "Lyrics / Song radio", "I / f", "Song info / Favourite ♥"),
-        ("< / >", "Lyrics offset -/+0.25s", "d / S / c", "Remove / Shuffle / Clear"),
+        ("R", "Start song radio", "I / f", "Song info / Favourite ♥"),
+        ("g / G", "Open artist / album", "d / S / c", "Remove / Shuffle / Clear"),
         ("T / b / v", "Theme / Sidebar / Spectrum", "? / Q", "Help / Quit"),
     ];
     let mut lines = Vec::new();
