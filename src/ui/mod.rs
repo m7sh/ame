@@ -11,7 +11,16 @@ use crate::models::{
     Album, AppSettings, Artist, Category, LoopMode, Playlist, ResolvedStream, SongInfo,
     StatsSummary, Track,
 };
-use crate::ui::walzer::AnimState;
+use crate::ui::walzer::{AnimState, ImageProtocol, detect_image_protocol};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FocusPane {
+    #[default]
+    CenterMain,
+    CenterRecs,
+    RightRail,
+    LeftRail,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewId {
@@ -147,7 +156,9 @@ pub struct UiAppState {
     pub settings_cursor: usize,
     pub eq_cursor: usize,
     pub rec_cursor: usize,
-    pub center_focus_recs: bool,
+    pub left_cursor: usize,
+    pub right_cursor: usize,
+    pub focus_pane: FocusPane,
     pub pre_mute_volume: Option<u8>,
 
     // Cursor indices per view
@@ -172,6 +183,8 @@ pub struct UiAppState {
     pub sleep_remaining_s: u64,
 
     pub artwork: Option<DynamicImage>,
+    pub art_render_rect: Option<Rect>,
+    pub image_protocol: ImageProtocol,
 
     pub song_info: Option<SongInfo>,
     pub anim: AnimState,
@@ -238,7 +251,9 @@ impl UiAppState {
             settings_cursor: 0,
             eq_cursor: 0,
             rec_cursor: 0,
-            center_focus_recs: false,
+            left_cursor: 0,
+            right_cursor: 0,
+            focus_pane: FocusPane::CenterMain,
             pre_mute_volume: None,
             cursors: HashMap::new(),
             current_track: None,
@@ -253,6 +268,8 @@ impl UiAppState {
             loop_mode: LoopMode::Off,
             sleep_remaining_s: 0,
             artwork: None,
+            art_render_rect: None,
+            image_protocol: detect_image_protocol(),
             song_info: None,
             anim: AnimState::default(),
             clicks: Vec::new(),

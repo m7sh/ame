@@ -7,8 +7,8 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Row, Table,
 use crate::equalizer::{EQ_BANDS_HZ, EQ_PRESETS, get_eq_preset};
 use crate::models::{LoopMode, Track, format_seconds};
 use crate::theme::{ThemeColors, lerp_rgb, rgb};
-use crate::ui::walzer::render_halfblock_art;
-use crate::ui::{ClickAction, ClickTarget, ModalMode, UiAppState, ViewId};
+use crate::ui::walzer::{ImageProtocol, render_halfblock_art};
+use crate::ui::{ClickAction, ClickTarget, FocusPane, ModalMode, UiAppState, ViewId};
 use crate::ytmusic::is_spotify_playlist_url;
 
 fn c(rgb_t: (u8, u8, u8)) -> Color {
@@ -37,6 +37,7 @@ fn panel_block<'a>(title: impl Into<String>, t: &ThemeColors, active: bool) -> B
 
 pub fn draw_ui(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors) {
     st.clicks.clear();
+    st.art_render_rect = None;
     let area = f.area();
     f.render_widget(Block::default().style(Style::default().bg(c(t.background))), area);
 
@@ -284,7 +285,8 @@ fn draw_top_frame(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
 
 fn draw_left_rail(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rect) {
     let bg_c = c(t.panel);
-    let blk = panel_block("Search & Discover", t, false);
+    let rail_focused = st.focus_pane == FocusPane::LeftRail;
+    let blk = panel_block("Search & Discover", t, rail_focused);
     let inner = blk.inner(area);
     f.render_widget(blk, area);
     if inner.height < 8 || inner.width < 16 {
@@ -293,6 +295,7 @@ fn draw_left_rail(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
 
     let w = inner.width as usize;
     let mut y = inner.y;
+    let mut item_idx = 0usize;
 
     let discover_items: Vec<(&str, &str, ViewId, usize, bool)> = vec![
         ("🔍", "Search (/ to focus)", ViewId::Search, 0, st.active_view == ViewId::Search),
@@ -308,23 +311,37 @@ fn draw_left_rail(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
         if y >= inner.y + inner.height {
             break;
         }
+        let is_sel = rail_focused && st.left_cursor == item_idx;
+        let row_bg = if is_sel { c(t.accent) } else { bg_c };
         let tag = if active { " [Active]" } else { "" };
         let max_l = w.saturating_sub(3 + tag.len());
         let clipped: String = lbl.chars().take(max_l).collect();
+        let pad_r = w.saturating_sub(3 + clipped.chars().count() + tag.len());
         let line = Line::from(vec![
-            Span::styled(format!(" {icon} "), Style::default().fg(c(if active { t.accent } else { t.primary })).bg(bg_c)),
+            Span::styled(
+                format!(" {icon} "),
+                Style::default().fg(if is_sel { c(t.ink) } else { c(if active { t.accent } else { t.primary }) }).bg(row_bg),
+            ),
             Span::styled(
                 clipped,
                 Style::default()
-                    .fg(c(if active { t.foreground } else { t.subtext }))
-                    .bg(bg_c)
-                    .add_modifier(if active { Modifier::BOLD } else { Modifier::empty() }),
+                    .fg(if is_sel { c(t.ink) } else { c(if active { t.foreground } else { t.subtext }) })
+                    .bg(row_bg)
+                    .add_modifier(if active || is_sel { Modifier::BOLD } else { Modifier::empty() }),
             ),
-            Span::styled(tag, Style::default().fg(c(t.accent)).bg(bg_c).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tag,
+                Style::default()
+                    .fg(if is_sel { c(t.ink) } else { c(t.accent) })
+                    .bg(row_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" ".repeat(pad_r), Style::default().bg(row_bg)),
         ]);
         f.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
         push_click(st, Rect::new(inner.x, y, inner.width, 1), ClickAction::SwitchViewTab(vid, subtab));
         y += 1;
+        item_idx += 1;
     }
 
     if y + 2 < inner.y + inner.height {
@@ -390,22 +407,27 @@ fn draw_left_rail(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rec
         if y >= inner.y + inner.height {
             break;
         }
+        let is_sel = rail_focused && st.left_cursor == item_idx;
+        let row_bg = if is_sel { c(t.accent) } else { bg_c };
         let clipped: String = lbl.chars().take(w.saturating_sub(4)).collect();
+        let pad_r = w.saturating_sub(3 + clipped.chars().count());
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(format!(" {icon} "), Style::default().fg(ic_col).bg(bg_c)),
+                Span::styled(format!(" {icon} "), Style::default().fg(if is_sel { c(t.ink) } else { ic_col }).bg(row_bg)),
                 Span::styled(
                     clipped,
                     Style::default()
-                        .fg(c(if active { t.accent } else { t.subtext }))
-                        .bg(bg_c)
-                        .add_modifier(if active { Modifier::BOLD } else { Modifier::empty() }),
+                        .fg(if is_sel { c(t.ink) } else { c(if active { t.accent } else { t.subtext }) })
+                        .bg(row_bg)
+                        .add_modifier(if active || is_sel { Modifier::BOLD } else { Modifier::empty() }),
                 ),
+                Span::styled(" ".repeat(pad_r), Style::default().bg(row_bg)),
             ])),
             Rect::new(inner.x, y, inner.width, 1),
         );
         push_click(st, Rect::new(inner.x, y, inner.width, 1), ClickAction::SwitchViewTab(vid, subtab));
         y += 1;
+        item_idx += 1;
     }
 
     // Engine Status Telemetry pinned at bottom of Left Rail
@@ -497,7 +519,8 @@ fn draw_center_pane(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: R
         ViewId::Settings => "Settings · Console Control Bay".to_string(),
     };
 
-    let blk = panel_block(pane_title, t, false);
+    let center_focused = matches!(st.focus_pane, FocusPane::CenterMain | FocusPane::CenterRecs);
+    let blk = panel_block(pane_title, t, center_focused);
     let inner = blk.inner(area);
     f.render_widget(blk, area);
     if inner.height < 4 || inner.width < 20 {
@@ -791,7 +814,7 @@ fn draw_primary_table(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area:
         _ => "ITEMS",
     };
 
-    let focus_active = !st.center_focus_recs;
+    let focus_active = st.focus_pane == FocusPane::CenterMain;
     let hdr_box = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
     f.render_widget(
         Paragraph::new(Line::from(vec![
@@ -1108,7 +1131,7 @@ fn draw_recommendations_split(f: &mut Frame, st: &mut UiAppState, t: &ThemeColor
     let top_rule = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
     let hdr_txt = format!("── EXPLORE RECOMMENDATIONS ({seed_label}) ");
     let fill = (top_rule.width as usize).saturating_sub(hdr_txt.chars().count());
-    let focus_active = st.center_focus_recs;
+    let focus_active = st.focus_pane == FocusPane::CenterRecs;
     f.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
@@ -1343,7 +1366,8 @@ fn draw_right_rail(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Re
 }
 
 fn draw_right_now_playing(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, area: Rect) {
-    let blk = panel_block("Now Playing", t, false);
+    let focused = st.focus_pane == FocusPane::RightRail;
+    let blk = panel_block("Now Playing", t, focused);
     let inner = blk.inner(area);
     f.render_widget(blk, area);
     if inner.height < 6 || inner.width < 12 {
@@ -1361,7 +1385,13 @@ fn draw_right_now_playing(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, a
         let ay = inner.y + avail_art_h.saturating_sub(sq_h) / 2;
         let art_rect = Rect::new(ax, ay, sq_w, sq_h);
         if let Some(img) = &st.artwork {
-            render_halfblock_art(img, art_rect, f.buffer_mut(), t.panel);
+            if st.image_protocol == ImageProtocol::Halfblock {
+                render_halfblock_art(img, art_rect, f.buffer_mut(), t.panel);
+            } else {
+                // Leave clean background cells for Sixel / Kitty TGP overlay rendered after draw_ui
+                f.render_widget(Block::default().style(Style::default().bg(c(t.panel))), art_rect);
+                st.art_render_rect = Some(art_rect);
+            }
         } else {
             let cy = art_rect.height / 2;
             let mut ph_lines = Vec::with_capacity(art_rect.height as usize);
@@ -1399,19 +1429,28 @@ fn draw_right_now_playing(f: &mut Frame, st: &mut UiAppState, t: &ThemeColors, a
         ("No Track Selected", "Select from library", "—", "Guest Streaming".to_string())
     };
 
+    let row_meta = |idx: usize, key: &str, val: &str, base_col: Color| -> Line<'static> {
+        let is_sel = focused && st.right_cursor == idx;
+        let rbg = if is_sel { c(t.accent) } else { bg_c };
+        let val_s = clip(val);
+        let pad = (meta_rect.width as usize).saturating_sub(key.len() + val_s.chars().count());
+        Line::from(vec![
+            Span::styled(key.to_string(), Style::default().fg(if is_sel { c(t.ink) } else { c(t.muted) }).bg(rbg)),
+            Span::styled(
+                val_s,
+                Style::default()
+                    .fg(if is_sel { c(t.ink) } else { base_col })
+                    .bg(rbg)
+                    .add_modifier(if idx == 0 || is_sel { Modifier::BOLD } else { Modifier::empty() }),
+            ),
+            Span::styled(" ".repeat(pad), Style::default().bg(rbg)),
+        ])
+    };
+
     let lines = vec![
-        Line::from(vec![
-            Span::styled("Track:  ", Style::default().fg(c(t.muted)).bg(bg_c)),
-            Span::styled(clip(title), Style::default().fg(c(t.foreground)).bg(bg_c).add_modifier(Modifier::BOLD)),
-        ]),
-        Line::from(vec![
-            Span::styled("Artist: ", Style::default().fg(c(t.muted)).bg(bg_c)),
-            Span::styled(clip(artist), Style::default().fg(c(t.subtext)).bg(bg_c)),
-        ]),
-        Line::from(vec![
-            Span::styled("Album:  ", Style::default().fg(c(t.muted)).bg(bg_c)),
-            Span::styled(clip(album), Style::default().fg(c(t.subtext)).bg(bg_c)),
-        ]),
+        row_meta(0, "Track:  ", title, c(t.foreground)),
+        row_meta(1, "Artist: ", artist, c(t.subtext)),
+        row_meta(2, "Album:  ", album, c(t.subtext)),
         Line::from(vec![
             Span::styled("Source: ", Style::default().fg(c(t.muted)).bg(bg_c)),
             Span::styled(clip(&src), Style::default().fg(c(t.success)).bg(bg_c)),

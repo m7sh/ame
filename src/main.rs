@@ -73,7 +73,8 @@ mod tests {
     };
     use crate::theme::{ThemeManager, beatline_theme, oxide_theme, walzer_theme};
     use crate::ui::render::draw_ui;
-    use crate::ui::{ModalMode, UiAppState, ViewId};
+    use crate::ui::walzer::{encode_kitty_tgp, encode_sixel};
+    use crate::ui::{FocusPane, ModalMode, UiAppState, ViewId};
 
     #[test]
     fn test_revamped_player_bar_and_3pane_chrome_renders_cleanly() {
@@ -261,5 +262,25 @@ mod tests {
         st.modal = ModalMode::Help;
         let help_txt = render_view(&mut st);
         assert!(help_txt.contains("KEYBINDINGS"));
+
+        // Verify Sixel & Kitty TGP encoders + Right/Left rail focus rendering
+        st.modal = ModalMode::None;
+        st.focus_pane = FocusPane::RightRail;
+        st.right_cursor = 1;
+        let right_txt = render_view(&mut st);
+        assert!(right_txt.contains("Artist:"));
+
+        st.focus_pane = FocusPane::LeftRail;
+        st.left_cursor = 2;
+        let left_txt = render_view(&mut st);
+        assert!(left_txt.contains("Quick Picks"));
+
+        let dummy_img = image::DynamicImage::new_rgb8(64, 48);
+        let sx = encode_sixel(&dummy_img, 120, 120);
+        assert!(sx.starts_with("\x1bP0;1;0q\"1;1;120;120"));
+        assert!(sx.ends_with("\x1b\\"));
+        let kt = encode_kitty_tgp(&dummy_img, 20, 10, 120, 120);
+        assert!(kt.starts_with("\x1b_Ga=T,f=24,s=120,v=120"));
+        assert!(kt.ends_with("\x1b\\"));
     }
 }

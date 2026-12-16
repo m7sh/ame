@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,11 +8,12 @@ use crossterm::event::{
 };
 use crossterm::execute;
 use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode, window_size,
 };
 use image::DynamicImage;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
 use crate::audio_cache::AudioCache;
@@ -27,7 +28,8 @@ use crate::storage::{
 use crate::stream_resolver::StreamResolver;
 use crate::theme::ThemeManager;
 use crate::ui::render::draw_ui;
-use crate::ui::{ClickAction, ModalMode, UiAppState, ViewId};
+use crate::ui::walzer::{ImageProtocol, encode_kitty_tgp, encode_sixel};
+use crate::ui::{ClickAction, FocusPane, ModalMode, UiAppState, ViewId};
 use crate::ytmusic::{YtMusicClient, is_spotify_playlist_url};
 
 const SLEEP_PRESETS_MIN: [u64; 5] = [0, 15, 30, 45, 60];
@@ -150,9 +152,68 @@ pub async fn run_app() -> anyhow::Result<()> {
     let mut sleep_deadline: Option<Instant> = None;
     let mut search_seq: u64 = 0;
     let mut should_quit = false;
+    let mut last_art_key: Option<(String, Rect)> = None;
 
     while !should_quit {
         terminal.draw(|f| draw_ui(f, &mut ui, &theme_mgr.current_theme))?;
+
+        if ui.image_protocol != ImageProtocol::Halfblock {
+            if ui.modal == ModalMode::None {
+                if let (Some(rect), Some(img), Some(tr)) =
+                    (ui.art_render_rect, &ui.artwork, &ui.current_track)
+                {
+                    let key = (tr.id.clone(), rect);
+                    if last_art_key.as_ref() != Some(&key) {
+                        let (cell_w, cell_h) = window_size()
+                            .ok()
+                            .filter(|ws| ws.columns > 0 && ws.rows > 0 && ws.width > 0 && ws.height > 0)
+                            .map(|ws| {
+                                (
+                                    (ws.width as u32 / ws.columns as u32).max(6),
+                                    (ws.height as u32 / ws.rows as u32).max(12),
+                                )
+                            })
+                            .unwrap_or((10, 20));
+                        let sq_px = (rect.width as u32 * cell_w)
+                            .min(rect.height as u32 * cell_h)
+                            .clamp(64, 420);
+                        let payload = match ui.image_protocol {
+                            ImageProtocol::Kitty => {
+                                format!(
+                                    "\x1b_Ga=d,d=A\x1b\\\x1b[{};{}H{}",
+                                    rect.y + 1,
+                                    rect.x + 1,
+                                    encode_kitty_tgp(img, rect.width, rect.height, sq_px, sq_px)
+                                )
+                            }
+                            ImageProtocol::Sixel => {
+                                format!(
+                                    "\x1b[{};{}H{}",
+                                    rect.y + 1,
+                                    rect.x + 1,
+                                    encode_sixel(img, sq_px, sq_px)
+                                )
+                            }
+                            ImageProtocol::Halfblock => String::new(),
+                        };
+                        if !payload.is_empty() {
+                            let mut out = io::stdout().lock();
+                            let _ = out.write_all(payload.as_bytes());
+                            let _ = out.flush();
+                        }
+                        last_art_key = Some(key);
+                    }
+                } else if last_art_key.take().is_some() && ui.image_protocol == ImageProtocol::Kitty {
+                    let mut out = io::stdout().lock();
+                    let _ = out.write_all(b"\x1b_Ga=d,d=A\x1b\\");
+                    let _ = out.flush();
+                }
+            } else if last_art_key.take().is_some() && ui.image_protocol == ImageProtocol::Kitty {
+                let mut out = io::stdout().lock();
+                let _ = out.write_all(b"\x1b_Ga=d,d=A\x1b\\");
+                let _ = out.flush();
+            }
+        }
 
         tokio::select! {
             _ = anim_interval.tick() => {
@@ -655,11 +716,11 @@ async fn handle_key(
             }
         }
         KeyCode::F(1) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.switch_view(ViewId::Home);
         }
         KeyCode::F(2) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.switch_view(ViewId::Explore);
             if !ui.explore_loaded && !ui.explore_loading {
                 ui.explore_loading = true;
@@ -671,44 +732,62 @@ async fn handle_key(
             }
         }
         KeyCode::F(3) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.switch_view(ViewId::Search);
         }
         KeyCode::F(4) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.favourites = fav_store.all();
             ui.switch_view(ViewId::Library);
         }
         KeyCode::F(5) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.switch_view(ViewId::Queue);
         }
         KeyCode::F(6) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.switch_view(ViewId::Radio);
         }
         KeyCode::F(7) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             let p = match ui.stats_period { 1 => "today", 2 => "all", _ => "month" };
             ui.stats_summary = stats_store.summary(p);
             ui.switch_view(ViewId::Stats);
         }
         KeyCode::F(8) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.switch_view(ViewId::Equalizer);
         }
         KeyCode::F(9) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.switch_view(ViewId::Settings);
         }
-        KeyCode::Tab => {
-            if matches!(
+        KeyCode::Tab | KeyCode::BackTab => {
+            let (cols, _) = crossterm::terminal::size().unwrap_or((120, 36));
+            let has_recs = matches!(
                 ui.active_view,
                 ViewId::Search | ViewId::Home | ViewId::PlaylistDetail | ViewId::Radio | ViewId::Queue
-            ) && !ui.recommendation_tracks().is_empty()
-            {
-                ui.center_focus_recs = !ui.center_focus_recs;
+            ) && !ui.recommendation_tracks().is_empty();
+            let has_right = cols >= 112;
+            let has_left = ui.show_sidebar && cols >= 92;
+
+            let mut order = vec![FocusPane::CenterMain];
+            if has_recs {
+                order.push(FocusPane::CenterRecs);
             }
+            if has_right {
+                order.push(FocusPane::RightRail);
+            }
+            if has_left {
+                order.push(FocusPane::LeftRail);
+            }
+            let idx = order.iter().position(|&p| p == ui.focus_pane).unwrap_or(0);
+            let next_idx = if key.code == KeyCode::BackTab {
+                (idx + order.len() - 1) % order.len()
+            } else {
+                (idx + 1) % order.len()
+            };
+            ui.focus_pane = order[next_idx];
         }
         KeyCode::Char('m') => {
             if ui.volume > 0 {
@@ -793,25 +872,43 @@ async fn handle_key(
             }
         }
         KeyCode::Char('j') | KeyCode::Down => {
-            if ui.center_focus_recs {
-                let len = ui.recommendation_tracks().len();
-                if len > 0 {
-                    ui.rec_cursor = (ui.rec_cursor + 1).min(len - 1);
+            match ui.focus_pane {
+                FocusPane::CenterRecs => {
+                    let len = ui.recommendation_tracks().len();
+                    if len > 0 {
+                        ui.rec_cursor = (ui.rec_cursor + 1).min(len - 1);
+                    }
                 }
-            } else {
-                let len = ui.active_list_len();
-                if len > 0 {
-                    let cur = ui.current_cursor();
-                    ui.set_cursor((cur + 1).min(len - 1));
+                FocusPane::LeftRail => {
+                    ui.left_cursor = (ui.left_cursor + 1).min(10);
+                }
+                FocusPane::RightRail => {
+                    ui.right_cursor = (ui.right_cursor + 1).min(2);
+                }
+                FocusPane::CenterMain => {
+                    let len = ui.active_list_len();
+                    if len > 0 {
+                        let cur = ui.current_cursor();
+                        ui.set_cursor((cur + 1).min(len - 1));
+                    }
                 }
             }
         }
         KeyCode::Char('k') | KeyCode::Up => {
-            if ui.center_focus_recs {
-                ui.rec_cursor = ui.rec_cursor.saturating_sub(1);
-            } else {
-                let cur = ui.current_cursor();
-                ui.set_cursor(cur.saturating_sub(1));
+            match ui.focus_pane {
+                FocusPane::CenterRecs => {
+                    ui.rec_cursor = ui.rec_cursor.saturating_sub(1);
+                }
+                FocusPane::LeftRail => {
+                    ui.left_cursor = ui.left_cursor.saturating_sub(1);
+                }
+                FocusPane::RightRail => {
+                    ui.right_cursor = ui.right_cursor.saturating_sub(1);
+                }
+                FocusPane::CenterMain => {
+                    let cur = ui.current_cursor();
+                    ui.set_cursor(cur.saturating_sub(1));
+                }
             }
         }
         KeyCode::Char('J') => {
@@ -940,7 +1037,7 @@ async fn handle_mouse(
 
     match target.action {
         ClickAction::SwitchView(v) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             if v == ViewId::Explore && !ui.explore_loaded && !ui.explore_loading {
                 ui.explore_loading = true;
                 let y = ytm.clone();
@@ -957,7 +1054,7 @@ async fn handle_mouse(
             ui.switch_view(v);
         }
         ClickAction::SwitchViewTab(v, sub) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             if v == ViewId::Explore && !ui.explore_loaded && !ui.explore_loading {
                 ui.explore_loading = true;
                 let y = ytm.clone();
@@ -975,7 +1072,7 @@ async fn handle_mouse(
             ui.set_subtab(sub);
         }
         ClickAction::SubTab(idx) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.set_subtab(idx);
             if ui.active_view == ViewId::Stats {
                 let p = match ui.stats_period { 1 => "today", 2 => "all", _ => "month" };
@@ -1032,14 +1129,14 @@ async fn handle_mouse(
             player.set_volume(vol).await;
         }
         ClickAction::SelectTableRow(idx) => {
-            ui.center_focus_recs = false;
+            ui.focus_pane = FocusPane::CenterMain;
             ui.set_cursor(idx);
             activate_selected_row(
                 ui, player, ytm, tx, settings_store, fav_store, theme_mgr,
             ).await;
         }
         ClickAction::SelectRecRow(idx) => {
-            ui.center_focus_recs = true;
+            ui.focus_pane = FocusPane::CenterRecs;
             ui.rec_cursor = idx;
             let recs = ui.recommendation_tracks().to_vec();
             if idx < recs.len() {
@@ -1061,18 +1158,62 @@ async fn activate_selected_row(
     ytm: &YtMusicClient,
     tx: &mpsc::UnboundedSender<BgMsg>,
     settings_store: &mut SettingsStore,
-    _fav_store: &mut FavouritesStore,
+    fav_store: &mut FavouritesStore,
     theme_mgr: &mut ThemeManager,
 ) {
-    if ui.center_focus_recs {
-        let recs = ui.recommendation_tracks().to_vec();
-        let rcur = ui.rec_cursor;
-        if rcur < recs.len() {
-            let tr = recs[rcur].clone();
-            let rest: Vec<Track> = recs.into_iter().skip(rcur + 1).collect();
-            player.play_with_queue(tr, rest).await;
+    match ui.focus_pane {
+        FocusPane::CenterRecs => {
+            let recs = ui.recommendation_tracks().to_vec();
+            let rcur = ui.rec_cursor;
+            if rcur < recs.len() {
+                let tr = recs[rcur].clone();
+                let rest: Vec<Track> = recs.into_iter().skip(rcur + 1).collect();
+                player.play_with_queue(tr, rest).await;
+            }
+            return;
         }
-        return;
+        FocusPane::RightRail => {
+            match ui.right_cursor {
+                0 => open_song_info(ui, ytm, tx),
+                1 => open_current_artist(ui, ytm, tx),
+                _ => open_current_album(ui, ytm, tx),
+            }
+            return;
+        }
+        FocusPane::LeftRail => {
+            let targets = [
+                (ViewId::Search, 0),
+                (ViewId::Home, 0),
+                (ViewId::Home, 2),
+                (ViewId::Explore, 0),
+                (ViewId::Explore, 1),
+                (ViewId::Explore, 2),
+                (ViewId::Radio, 0),
+                (ViewId::Library, 0),
+                (ViewId::Library, 1),
+                (ViewId::Library, 2),
+                (ViewId::Stats, 0),
+            ];
+            let (vid, sub) = targets[ui.left_cursor.min(targets.len() - 1)];
+            if vid == ViewId::Explore && !ui.explore_loaded && !ui.explore_loading {
+                ui.explore_loading = true;
+                let y = ytm.clone();
+                let txc = tx.clone();
+                tokio::spawn(async move {
+                    let _ = txc.send(BgMsg::ExploreLoaded(y.get_explore().await.map_err(|e| e.to_string())));
+                });
+            } else if vid == ViewId::Library {
+                ui.favourites = fav_store.all();
+            }
+            ui.focus_pane = FocusPane::CenterMain;
+            ui.switch_view(vid);
+            ui.set_subtab(sub);
+            if vid == ViewId::Search {
+                ui.search_focused = true;
+            }
+            return;
+        }
+        FocusPane::CenterMain => {}
     }
 
     let cur = ui.current_cursor();
