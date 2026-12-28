@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launcher script for ame — pure-Rust desktop YouTube Music player
+# Launcher script for ame — desktop music player based on BitChord-PC (GPL-3.0)
 SOURCE="${BASH_SOURCE[0]}"
 CALLER_BIN="$SOURCE"
 while [ -h "$SOURCE" ]; do
@@ -20,12 +20,11 @@ case "${1:-}" in
         ;;
     --help|-h)
         cat << 'EOF'
-ame — fast, pure-Rust desktop YouTube Music player
+ame — desktop music player (based on TeamBitChord/BitChord-PC, GPL-3.0)
 
 Usage:
   ame                  Launch desktop app
-  ame --version        Show version
-  ame --update         Update ame and rebuild release binary
+  ame --update         Update ame and rebuild Electron app
   ame --uninstall      Uninstall ame and remove symlinks / data
   ame --help, -h       Show this help message
 EOF
@@ -33,8 +32,34 @@ EOF
         ;;
 esac
 
-if [ -x "$DIR/target/release/ame" ]; then
-    exec "$DIR/target/release/ame" "$@"
+cd "$DIR" || exit 1
+
+if [ ! -f "$DIR/desktop/out/main.cjs" ] || [ ! -f "$DIR/desktop/renderer/index.html" ]; then
+    echo "Building ame desktop app for the first time..."
+    if command -v pnpm >/dev/null 2>&1; then
+        pnpm install --frozen-lockfile && pnpm --filter @bitchord/desktop build:app || exit 1
+    elif command -v npx >/dev/null 2>&1; then
+        npx --yes pnpm@12.11.2 install --frozen-lockfile && npx --yes pnpm@12.11.2 --filter @bitchord/desktop build:app || exit 1
+    else
+        echo "pnpm (or npm/npx) is required to build ame. Install Node.js/pnpm or run ./update.sh." >&2
+        exit 1
+    fi
+fi
+
+if [ ! -f "$DIR/desktop/node_modules/electron/dist/electron" ] && [ -f "$DIR/desktop/node_modules/electron/install.js" ]; then
+    echo "Downloading Electron runtime binary..."
+    node "$DIR/desktop/node_modules/electron/install.js" || exit 1
+fi
+
+ELECTRON_BIN="$DIR/desktop/node_modules/.bin/electron"
+if [ ! -x "$ELECTRON_BIN" ]; then
+    ELECTRON_BIN="$DIR/node_modules/.bin/electron"
+fi
+if [ -x "$ELECTRON_BIN" ]; then
+    exec "$ELECTRON_BIN" "$DIR/desktop" "$@"
+elif command -v electron >/dev/null 2>&1; then
+    exec electron "$DIR/desktop" "$@"
 else
-    cargo build --release --manifest-path "$DIR/Cargo.toml" && exec "$DIR/target/release/ame" "$@"
+    echo "Electron binary not found. Run: pnpm install && pnpm --filter @bitchord/desktop build:app" >&2
+    exit 1
 fi

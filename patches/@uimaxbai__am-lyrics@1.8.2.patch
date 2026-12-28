@@ -1,0 +1,13 @@
+diff --git a/dist/src/am-lyrics.js b/dist/src/am-lyrics.js
+index a2709c1d062dfb0f24e8b52a0444f284fd1b47b0..29b450524f576f90ae21e60bd72389d0e3f936b6 100644
+--- a/dist/src/am-lyrics.js
++++ b/dist/src/am-lyrics.js
+@@ -2521,7 +2521,7 @@ class AmLyrics extends i {
+     // Native constructor RVA 0x2f483c–0x2f48e0 and draw gate 0x2f662f.
+     // 0x2f4080 detects Chinese/Japanese; Hangul is not part of that predicate.
+     // Keep connected RTL scripts intact in the browser renderer.
+-    if (/[\u0590-\u08ff]/.test(text)) return 'none';
++    if (/[\u0590-\u08ff\u0900-\u0dff]/.test(text)) return 'none';
+     const count = Array.from(text.trim()).length;
+     if (!count) return 'none';
+     if (/[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff]/.test(text)) {

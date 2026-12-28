@@ -1,0 +1,47 @@
+name: Checks
+
+# Every package (app, desktop, extension, shared): typecheck, test and build
+# them all, so a change that only breaks a production build is caught before
+# it ships.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks · typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The pnpm version comes from package.json's packageManager.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      # This build is never shipped, so it only needs a party server value to get
+      # past vite.config.ts; release builds use the real one (Desktop workflow).
+      - name: Build
+        run: pnpm build
+        env:
+          VITE_PARTY_SERVER_URL: https://party.example.com

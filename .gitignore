@@ -1,7 +1,12 @@
-.venv/
-__pycache__/
-.pytest_cache/
-target/
-*.pyc
-*.pyo
-*.sock
+node_modules/
+dist/
+.output/
+.wxt/
+*.tsbuildinfo
+.env.local
+desktop/out/
+desktop/renderer/
+desktop/release/
+
+# Built extension zips (extension: pnpm package)
+app/public/downloads/
