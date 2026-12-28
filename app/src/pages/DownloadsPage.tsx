@@ -346,6 +346,7 @@ function ActiveDownloadsStrip({ entriesById }: { entriesById: Map<string, Downlo
   const activeMeta = useDownloads((s) => s.activeMeta);
   const collections = useDownloads((s) => s.collections);
   const failed = useDownloads((s) => s.failed);
+  const failedMeta = useDownloads((s) => s.failedMeta);
 
   const activeEntries = Object.entries(active);
   const collectionEntries = Object.values(collections);
@@ -418,31 +419,39 @@ function ActiveDownloadsStrip({ entriesById }: { entriesById: Map<string, Downlo
             </div>
           );
         })}
-        {failedEntries.map(([videoId, reason]) => (
-          <div key={videoId} className="flex items-center gap-3 px-4 py-2.5">
-            <AlertCircle size={17} className="shrink-0 text-red" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate type-body text-primary">{activeMeta[videoId]?.title ?? videoId}</div>
-              <div className="truncate type-caption-1 text-red">{reason}</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => clearDownloadFailure(videoId)}
-              className="rounded-pill bg-quaternary px-2.5 py-1 type-caption-1 text-secondary hover:text-primary"
-            >
-              Dismiss
-            </button>
-            {activeMeta[videoId] && (
+        {failedEntries.map(([videoId, reason]) => {
+          const track = failedMeta[videoId] ?? activeMeta[videoId] ?? entriesById.get(videoId)?.track;
+          return (
+            <div key={videoId} className="flex items-center gap-3 px-4 py-2.5">
+              <AlertCircle size={17} className="shrink-0 text-red" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate type-body text-primary">{track?.title ?? videoId}</div>
+                {track?.artists?.length ? (
+                  <div className="truncate type-caption-1 text-secondary">
+                    {track.artists.map((a) => a.name).join(', ')}
+                  </div>
+                ) : null}
+                <div className="truncate type-caption-1 text-red">{reason}</div>
+              </div>
               <button
                 type="button"
-                onClick={() => void downloadTrack(activeMeta[videoId]!)}
-                className="rounded-pill bg-quaternary px-2.5 py-1 type-caption-1 font-semibold text-primary hover:brightness-125"
+                onClick={() => clearDownloadFailure(videoId)}
+                className="rounded-pill bg-quaternary px-2.5 py-1 type-caption-1 text-secondary hover:text-primary"
               >
-                Retry
+                Dismiss
               </button>
-            )}
-          </div>
-        ))}
+              {track && (
+                <button
+                  type="button"
+                  onClick={() => void downloadTrack(track)}
+                  className="rounded-pill bg-quaternary px-2.5 py-1 type-caption-1 font-semibold text-primary hover:brightness-125"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -468,6 +477,7 @@ export default function DownloadsPage() {
   const [syncing, setSyncing] = useState(false);
   const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const [storageRoot, setStorageRoot] = useState<string | null>(null);
 
   const searchPillRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -483,6 +493,9 @@ export default function DownloadsPage() {
 
   useEffect(() => {
     void refreshDisk();
+    void desktop?.paths?.root?.().then((root) => {
+      if (root) setStorageRoot(root);
+    }).catch(() => {});
   }, [refreshDisk]);
 
   useEffect(() => {
@@ -809,7 +822,7 @@ export default function DownloadsPage() {
           </div>
           <h2 className="type-title-2 text-primary">No Downloaded Songs</h2>
           <p className="mt-1.5 max-w-[420px] type-body text-secondary">
-            Download individual tracks from any ⋯ menu or save an entire album using Download all. Files land in Music/BitChord/songs.
+            Download individual tracks from any ⋯ menu or save an entire album using Download all. Files land in {storageRoot ? `${storageRoot}/songs` : 'your local songs folder'}.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -1269,7 +1282,7 @@ export default function DownloadsPage() {
 
       {allEntries.length > 0 && (
         <footer className={detailFooter}>
-          <p>Stored locally in Music/BitChord</p>
+          <p>Stored locally in {storageRoot ?? 'your Music folder'}</p>
         </footer>
       )}
 
@@ -1366,7 +1379,7 @@ export default function DownloadsPage() {
             );
           }}
         >
-          This deletes {allEntries.length} saved audio file{allEntries.length === 1 ? '' : 's'} along with downloaded lyrics and animated art sidecars from Music/BitChord.
+          This deletes {allEntries.length} saved audio file{allEntries.length === 1 ? '' : 's'} along with downloaded lyrics and animated art sidecars from {storageRoot ?? 'your local songs folder'}.
         </ConfirmDialog>
       )}
     </div>

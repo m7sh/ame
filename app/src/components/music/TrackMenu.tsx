@@ -55,7 +55,6 @@ import { getDesktopLogHeading } from '@/desktop';
 import { useParty } from '@/party/listenTogether';
 import {
   cancelDownload,
-  clearDownloadFailure,
   downloadTrack,
   removeDownloadedTrack,
   useDownloads,
@@ -548,7 +547,6 @@ function DownloadMenuRow({ track, onClose }: { track: Track; onClose: () => void
 
   useEffect(() => {
     void verifyDownloadedTrack(track.videoId);
-    return () => clearDownloadFailure(track.videoId);
   }, [track.videoId]);
 
   useEffect(() => {

@@ -124,12 +124,19 @@ const setProgress = (videoId: string, fraction: number | null, track?: Track) =>
     return { active, activeMeta };
   });
 
-const setFailure = (videoId: string, reason: string | null) =>
+const setFailure = (videoId: string, reason: string | null, track?: Track) =>
   useDownloads.setState((s) => {
     const failed = { ...s.failed };
-    if (reason === null) delete failed[videoId];
-    else failed[videoId] = reason;
-    return { failed };
+    const failedMeta = { ...s.failedMeta };
+    if (reason === null) {
+      delete failed[videoId];
+      delete failedMeta[videoId];
+    } else {
+      failed[videoId] = reason;
+      const fallback = track ?? s.activeMeta[videoId] ?? s.failedMeta[videoId];
+      if (fallback) failedMeta[videoId] = fallback;
+    }
+    return { failed, failedMeta };
   });
 
 export function cancelDownload(videoId: string): void {
@@ -737,8 +744,13 @@ export async function downloadTrack(track: Track, options?: DownloadTrackOptions
     const reason = error instanceof Error ? error.message : String(error);
     trackLog.e(`download failed: ${reason}`, id);
     if (controllers.get(id) === abort) {
-      setFailure(id, reason.includes('does not allow downloads') ? reason : 'Download failed');
-      if (!silent) toast(reason.includes('does not allow downloads') ? reason : 'Couldn’t download this song');
+      const displayReason = reason.includes('does not allow downloads')
+        ? reason
+        : reason.trim()
+          ? reason.trim().slice(0, 120)
+          : 'Download failed';
+      setFailure(id, displayReason, track);
+      if (!silent) toast(reason.includes('does not allow downloads') ? reason : `Couldn’t download “${track.title}”`);
     }
     return false;
   } finally {

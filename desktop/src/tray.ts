@@ -340,7 +340,7 @@ export function resolveTrayRpc(raw: unknown): void {
 function callMainTrayRpc(payload: { type: 'getPlaylists' } | { type: 'addToPlaylist'; playlistId: string }): Promise<unknown> {
   const win = trayWindowGetter?.();
   if (!win || win.isDestroyed()) {
-    return Promise.resolve({ ok: false, playlists: [], error: 'BitChord window is not ready' });
+    return Promise.resolve({ ok: false, playlists: [], error: 'ame window is not ready' });
   }
   const id = nextRpcId++;
   return new Promise((resolve) => {

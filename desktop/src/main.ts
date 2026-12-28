@@ -36,6 +36,7 @@ import {
 } from './exclusiveAudio';
 import { serveConnect } from './connect/ipc';
 import { serveUpdates } from './updates';
+import { readOmarchyTheme, watchOmarchyTheme } from './omarchyTheme';
 
 
 /**
@@ -100,6 +101,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 let mainWindow: BrowserWindow | null = null;
 let thumbar: ThumbarController | null = null;
+let stopThemeWatch: (() => void) | null = null;
 
 // ---- The site, from the app's own files ------------------------------------------
 
@@ -221,7 +223,7 @@ function fromPage(event: { sender: Electron.WebContents; senderFrame?: Electron.
 function serveBridge(): void {
   ipcMain.handle('bitchord-bridge:call', async (event, message: unknown) => {
     if (!isBridgeRequest(message)) return null;
-    if (!fromPage(event)) return errorResponse(message.id, 'forbidden', 'Only the BitChord page may use the bridge.');
+    if (!fromPage(event)) return errorResponse(message.id, 'forbidden', 'Only the ame page may use the bridge.');
     return (isAddonRequest(message) ? handleAddonRequest(message) : dispatch(message)).catch((error: unknown) => errorResponse(message.id, 'internal', String(error)));
   });
 
@@ -262,7 +264,7 @@ function createMainWindow(): void {
     minHeight: 560,
     title: 'ame',
     show: false,
-    backgroundColor: '#000000',
+    backgroundColor: readOmarchyTheme()?.background ?? '#0d0509',
     autoHideMenuBar: true,
     frame: false,
     titleBarStyle: 'hidden',
@@ -395,6 +397,14 @@ app.whenReady().then(async () => {
   serveConnect(() => mainWindow, fromPage);
   // Software updates from TeamBitChord/BitChord-PC's releases (updates.ts).
   serveUpdates(() => mainWindow, fromPage);
+  // Live Omarchy theme sync (omarchyTheme.ts).
+  ipcMain.handle('bitchord-theme:get', (event) => (fromPage(event) ? readOmarchyTheme() : null));
+  stopThemeWatch = watchOmarchyTheme((palette) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (palette?.background) mainWindow.setBackgroundColor(palette.background);
+      mainWindow.webContents.send('bitchord-theme:change', palette);
+    }
+  });
 
   // The app's own folder in the user's Music directory, and its JSON config.
   ipcMain.handle('bitchord-app:get-root', (event) => (fromPage(event) ? ensureAppFolders() : null));
@@ -523,6 +533,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  stopThemeWatch?.();
+  stopThemeWatch = null;
   disposeExclusiveSync();
   thumbar?.dispose();
   playbackFlush();

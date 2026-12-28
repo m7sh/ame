@@ -177,7 +177,7 @@ export default function SettingsPage() {
                   BitChord Desktop v{appVersion}
                 </button>
               ) : (
-                <span>BitChord Desktop</span>
+                <span>ame Desktop</span>
               )}
               {COLOPHON_LINKS.map((link) => (
                 <a

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="color-scheme" content="dark" />
-    <title>BitChord Tray</title>
+    <title>ame Tray</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -537,7 +537,7 @@
                 <img class="art-img" id="art" alt="" referrerpolicy="no-referrer" />
               </button>
               <div class="meta">
-                <button class="title" id="title" type="button" disabled>BitChord</button>
+                <button class="title" id="title" type="button" disabled>ame</button>
                 <button class="artist" id="artist" type="button" disabled>Nothing playing</button>
               </div>
               <div class="eq" id="eq" aria-hidden="true">
@@ -643,7 +643,7 @@
                   <path d="m9 14 6-6" />
                   <path d="M10 8h5v5" />
                 </svg>
-                <span>Open BitChord</span>
+                <span>Open ame</span>
               </button>
 
               <button class="menu-item" id="btn-hide" type="button" hidden>
@@ -663,7 +663,7 @@
                   <path d="M12 2v10" />
                   <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
                 </svg>
-                <span>Quit BitChord</span>
+                <span>Quit ame</span>
               </button>
             </div>
           </div>
@@ -823,7 +823,7 @@
         const canRadio = state && typeof state.canRadio === 'boolean' ? state.canRadio : hasTrack;
         const radioActive = Boolean(state && state.radioActive);
         const liked = Boolean(state && state.liked);
-        const title = (state && state.title) || (hasTrack ? 'Now Playing' : 'BitChord');
+        const title = (state && state.title) || (hasTrack ? 'Now Playing' : 'ame');
         const artist = (state && state.artist) || (hasTrack ? '' : 'Nothing playing');
         const artworkUrl = (state && state.artworkUrl) || null;
         const windowVisible = Boolean(state && state.windowVisible);

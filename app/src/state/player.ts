@@ -1418,7 +1418,7 @@ async function startAt(
       index: at,
       nowPlaying: { ...hintOf(entry.track), title: entry.track.title || 'Can’t play this here yet' },
       status: 'error',
-      error: 'YouTube playback needs the BitChord extension.',
+      error: 'YouTube playback needs the ame extension.',
     });
     return;
   }

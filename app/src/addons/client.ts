@@ -150,7 +150,7 @@ export class AddonClient {
         throw error;
       }
       if (!manifest.id) throw new AddonRejected('That URL answered, but not with an addon manifest');
-      if (!isPlayable(manifest)) throw new AddonRejected(`This addon declares ${manifest.resources.join(', ')}; BitChord needs search`);
+      if (!isPlayable(manifest)) throw new AddonRejected(`This addon declares ${manifest.resources.join(', ')}; ame needs search`);
       if (manifest.requiresBitChordAuth) this.authRequired = true;
       return manifest;
     });
@@ -215,7 +215,7 @@ export class AddonClient {
   /** One GET through the main process, with the addon's own back-pressure honoured. */
   private async fetchJson(url: string): Promise<unknown> {
     const bridge = getBridge();
-    if (!bridge) throw new AddonUnavailable('Addons need the BitChord desktop app');
+    if (!bridge) throw new AddonUnavailable('Addons need the ame desktop app');
     for (let attempt = 0; ; attempt++) {
       const wait = this.quietUntil - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -243,7 +243,7 @@ export class AddonClient {
       // A 5xx is a bad minute, worth asking again next track; a 4xx won't change by retrying.
       if (status >= 500) throw new AddonUnavailable(`HTTP ${status}`);
       if (status !== 429) throw new AddonRejected(`HTTP ${status}`);
-      if (attempt >= MAX_RETRIES) throw new AddonUnavailable('This addon is rate limiting BitChord');
+      if (attempt >= MAX_RETRIES) throw new AddonUnavailable('This addon is rate limiting ame');
       const stated = Number(response.headers['retry-after']) * 1000;
       const backoff = Math.min(BACKOFF_CAP_MS, Math.max(BACKOFF_BASE_MS, Number.isFinite(stated) && stated > 0 ? stated : BACKOFF_BASE_MS << attempt));
       this.quietUntil = Date.now() + backoff;
@@ -253,7 +253,7 @@ export class AddonClient {
   /** Whether this computer can get addon auth's credentials for this addon, without asking the addon. */
   async checkAuth(): Promise<void> {
     const bridge = getBridge();
-    if (!bridge) throw new AddonUnavailable('Addons need the BitChord desktop app');
+    if (!bridge) throw new AddonUnavailable('Addons need the ame desktop app');
     try {
       await bridge.call('addon.checkAuth', { url: this.baseUrl }, { timeoutMs: 30_000 });
     } catch (error) {

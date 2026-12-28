@@ -181,7 +181,7 @@ export function LyricsSettings({ onClose }: { onClose: () => void }) {
             <>
               <h3 className={section}>Extension access</h3>
               {granted === null ? (
-                <p className={note}>KuGou and Genius need the BitChord extension.</p>
+                <p className={note}>KuGou and Genius need the ame extension.</p>
               ) : missing.length ? (
                 <div className={`${group} flex items-center justify-between gap-3 px-4 py-3`}>
                   <p className="min-w-0 type-callout text-secondary">

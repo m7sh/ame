@@ -143,7 +143,7 @@ beforeEach(() => {
   mockRemove.mockClear();
   mockList.mockResolvedValue([]);
   setDownloadSettings({ quality: 'auto', downloadLyrics: true, downloadAnimatedArt: false });
-  useDownloads.setState({ active: {}, activeMeta: {}, downloaded: {}, meta: {}, failed: {}, collections: {} });
+  useDownloads.setState({ active: {}, activeMeta: {}, downloaded: {}, meta: {}, failed: {}, failedMeta: {}, collections: {} });
 });
 
 afterEach(() => {
@@ -251,7 +251,7 @@ describe('DownloadsPage', () => {
     expect(host.textContent).toContain('Downloads');
     expect(host.textContent).toContain('2 songs · 2 albums · 38.0 MB · 10 min');
     expect(host.textContent).not.toContain('Total duration:');
-    expect(host.textContent).toContain('Stored locally in Music/BitChord');
+    expect(host.textContent).toContain('Stored locally in your Music folder');
     expect(host.querySelector('button[title="Toggle Download Lyrics with Songs"]')).toBeNull();
     expect(host.textContent).toContain('Active Queue');
     expect(host.textContent).toContain('Starboy');

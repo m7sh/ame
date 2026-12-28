@@ -38,6 +38,7 @@ export interface DownloadsState {
   downloaded: Record<string, string>;
   meta: Record<string, DownloadedTrackMeta>;
   failed: Record<string, string>;
+  failedMeta: Record<string, Track>;
   collections: Record<string, CollectionDownload>;
 }
 
@@ -91,6 +92,7 @@ export const useDownloads = create<DownloadsState>()(() => ({
   downloaded: loadDownloaded(),
   meta: loadDownloadedMeta(),
   failed: {},
+  failedMeta: {},
   collections: {},
 }));
 

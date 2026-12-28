@@ -31,7 +31,7 @@ export default function ConnectSettingsPage() {
         <section className={settingsUi.group}>
           <Toggle
             label="Find Phones on This Network"
-            detail="Play on BitChord for Android over the same Wi-Fi or Ethernet, the phone's hotspot, or USB tethering. Only phones you pair can be controlled."
+            detail="Play on ame/BitChord for Android over the same Wi-Fi or Ethernet, the phone's hotspot, or USB tethering. Only phones you pair can be controlled."
             icon={<Wifi size={18} />}
             checked={snapshot?.enabled ?? true}
             onChange={(on) => void setConnect({ enabled: on })}
@@ -83,7 +83,7 @@ export default function ConnectSettingsPage() {
               </span>
               <span className={settingsUi.rowText}>
                 <span>No phones paired yet</span>
-                <span className={settingsUi.rowDetail}>Open BitChord on your phone on this network, then pair it below.</span>
+                <span className={settingsUi.rowDetail}>Open the app on your phone on this network, then pair it below.</span>
               </span>
             </div>
           )}
@@ -108,7 +108,7 @@ export default function ConnectSettingsPage() {
                         Code <b className="font-mono text-primary">{snapshot.pairing.code}</b> — accept it on the phone
                       </span>
                     ) : (
-                      <span className={settingsUi.rowDetail}>BitChord for Android</span>
+                      <span className={settingsUi.rowDetail}>Mobile app</span>
                     )}
                   </span>
                   <button className={settingsUi.primaryButton} onClick={() => void pairWith(d.id)}>

@@ -14,15 +14,10 @@ import { queryClient } from '@/lib/queryClient';
 import { useLyricsSettings } from '@/lyrics/settings';
 import { AppleMusicToggles, LyricSourcesAccess, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
-import { useUi, type FullScreenTheme, type ThemePreference } from '@/state/ui';
+import { useOmarchyTheme } from '@/state/omarchyTheme';
+import { useUi, type FullScreenTheme } from '@/state/ui';
 
 const LyricsSettings = lazy(() => import('@/shell/LyricsSettings').then((m) => ({ default: m.LyricsSettings })));
-
-const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
-  { value: 'dark', label: 'Dark' },
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-];
 
 const FULLSCREEN_THEME_OPTIONS: { value: FullScreenTheme; label: string }[] = [
   { value: 'simple', label: 'Simple' },
@@ -185,8 +180,7 @@ export default function AppearanceSettingsPage() {
   const extension = useExtension();
   const present = extension.state === 'present';
   const [lyrics, setLyrics] = useState(false);
-  const theme = useUi((s) => s.theme);
-  const setTheme = useUi((s) => s.setTheme);
+  const omarchyPalette = useOmarchyTheme((s) => s.palette);
   const fullScreenTheme = useUi((s) => s.fullScreenTheme);
   const setFullScreenTheme = useUi((s) => s.setFullScreenTheme);
   const motion = useAppleSettings((s) => s.motion);
@@ -201,8 +195,27 @@ export default function AppearanceSettingsPage() {
         <section className={settingsUi.group}>
           <div className={`${settingsUi.row} gap-4`}>
             <span className={settingsUi.rowIcon} aria-hidden="true"><Palette size={18} /></span>
-            <span className={settingsUi.rowLabel}>Theme</span>
-            <SegmentedPills label="Theme" value={theme} options={THEME_OPTIONS} onChange={setTheme} />
+            <span className={settingsUi.rowText}>
+              <span>Theme</span>
+              <span className={settingsUi.rowDetail}>
+                {omarchyPalette
+                  ? `Synced live with Omarchy (${omarchyPalette.mode})`
+                  : 'Matches your active Omarchy theme automatically'}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-pill bg-quinary px-3 py-1 type-callout-emphasized text-primary">
+              <span
+                className="size-2.5 rounded-full ring-1 ring-white/20"
+                style={{ backgroundColor: omarchyPalette?.accent ?? 'var(--keyColor)' }}
+                aria-hidden="true"
+              />
+              <span
+                className="size-2.5 rounded-full ring-1 ring-white/20"
+                style={{ backgroundColor: omarchyPalette?.background ?? 'var(--pageBG)' }}
+                aria-hidden="true"
+              />
+              <span>Omarchy</span>
+            </span>
           </div>
         </section>
 

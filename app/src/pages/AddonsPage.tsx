@@ -48,7 +48,7 @@ export default function AddonsPage() {
     return (
       <div className={settingsUi.centered}>
         <PageHeader title="Addons" back fallback="/settings" />
-        <p className={`${settingsUi.footer} mt-5`}>Addons are available in the BitChord desktop app and the Android app.</p>
+        <p className={`${settingsUi.footer} mt-5`}>Addons are available in the ame desktop app and the Android app.</p>
       </div>
     );
   }
@@ -139,7 +139,7 @@ function AddonRow({ source, first, last }: { source: AddonConfig; first: boolean
           <span className="truncate">{addonName(source)}</span>
           <span className={`${settingsUi.rowDetail} truncate`}>{host}</span>
           <span className={`${settingsUi.rowDetail} ${line.tone}`}>{line.text}</span>
-          {source.bitchordAuth === true && <span className={settingsUi.rowDetail}>Asks for BitChord verification</span>}
+          {source.bitchordAuth === true && <span className={settingsUi.rowDetail}>Asks for addon verification</span>}
         </div>
       </div>
       <div className="flex flex-none items-center gap-1.5">
@@ -198,7 +198,7 @@ function AddAddon() {
         </span>
         <span className={settingsUi.rowText}>
           <span className="text-key">Add an Addon</span>
-          <span className={settingsUi.rowDetail}>Point BitChord at an addon server you host or were given a link to</span>
+          <span className={settingsUi.rowDetail}>Point ame at an addon server you host or were given a link to</span>
         </span>
       </button>
       {open && <AddAddonDialog onClose={() => setOpen(false)} />}
@@ -226,7 +226,7 @@ function AddAddonDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       title="Add an Addon"
-      description="Paste the addon’s URL, either its root or its manifest.json. BitChord reads what it can search and stream, then asks it for tracks over plain HTTP."
+      description="Paste the addon’s URL, either its root or its manifest.json. ame reads what it can search and stream, then asks it for tracks over plain HTTP."
       onClose={onClose}
       onSubmit={submit}
       actions={

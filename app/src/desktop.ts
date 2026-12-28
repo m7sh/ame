@@ -185,6 +185,29 @@ export interface ListedDownloadFile {
   coverUrl?: string | null;
 }
 
+export interface OmarchyThemePalette {
+  mode: 'dark' | 'light';
+  accent: string;
+  selection: string;
+  muted: string;
+  background: string;
+  darkBackground: string;
+  darkerBackground: string;
+  lighterBackground: string;
+  foreground: string;
+  darkForeground: string;
+  lightForeground: string;
+  brightForeground: string;
+  red: string;
+  yellow: string;
+  orange: string;
+  green: string;
+  cyan: string;
+  blue: string;
+  magenta: string;
+  sourcePath: string;
+}
+
 interface DesktopApi {
   platform: string;
   deviceHeading?: () => Promise<string | null>;
@@ -194,6 +217,10 @@ interface DesktopApi {
   };
   paths?: {
     root(): Promise<string>;
+  };
+  theme?: {
+    get(): Promise<OmarchyThemePalette | null>;
+    onChange(callback: (palette: OmarchyThemePalette | null) => void): () => void;
   };
   downloads?: {
     /** Saves into Music/BitChord/songs; the full path, or null when refused. */

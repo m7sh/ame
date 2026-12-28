@@ -40,16 +40,23 @@ export function cleanFileName(name: string): string {
   return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(cleaned) || !cleaned ? 'Track' : cleaned;
 }
 
+function toUint8Array(value: unknown): Uint8Array | null {
+  if (value instanceof Uint8Array) return value;
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  return null;
+}
+
 /** Writes [bytes] as [name].[extension] into `BitChord/songs` and returns its full path, or null if refused. */
 export async function saveDownload(name: unknown, extension: unknown, bytes: unknown): Promise<string | null> {
-  if (typeof name !== 'string' || typeof extension !== 'string' || !(bytes instanceof Uint8Array)) return null;
+  const data = toUint8Array(bytes);
+  if (typeof name !== 'string' || typeof extension !== 'string' || !data) return null;
   const ext = `.${extension.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
-  if (!AUDIO_EXTENSIONS.has(ext) || bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) return null;
+  if (!AUDIO_EXTENSIONS.has(ext) || data.byteLength === 0 || data.byteLength > MAX_BYTES) return null;
   const dir = songsDir();
   const base = cleanFileName(name);
   let path = join(dir, base + ext);
   for (let n = 2; existsSync(path); n++) path = join(dir, `${base} (${n})${ext}`);
-  await writeFile(path, bytes);
+  await writeFile(path, data);
   return path;
 }
 
@@ -69,13 +76,14 @@ export async function saveLyrics(name: unknown, extension: unknown, content: unk
 
 /** Writes [bytes] as [name].[extension] animated cover video into `BitChord/thumbnails`. */
 export async function saveAnimatedArt(name: unknown, extension: unknown, bytes: unknown): Promise<string | null> {
-  if (typeof name !== 'string' || typeof extension !== 'string' || !(bytes instanceof Uint8Array)) return null;
+  const data = toUint8Array(bytes);
+  if (typeof name !== 'string' || typeof extension !== 'string' || !data) return null;
   const ext = `.${extension.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
-  if (!ANIMATED_ART_EXTENSIONS.has(ext) || bytes.byteLength === 0 || bytes.byteLength > MAX_ANIMATED_ART_BYTES) {
+  if (!ANIMATED_ART_EXTENSIONS.has(ext) || data.byteLength === 0 || data.byteLength > MAX_ANIMATED_ART_BYTES) {
     return null;
   }
   const path = join(thumbnailsDir(), cleanFileName(name) + ext);
-  await writeFile(path, bytes);
+  await writeFile(path, data);
   return path;
 }
 

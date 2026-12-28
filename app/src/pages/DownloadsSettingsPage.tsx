@@ -47,14 +47,14 @@ export default function DownloadsSettingsPage() {
           </label>
           <Toggle
             label="Download Lyrics with Songs"
-            detail="Save synced lyrics alongside downloaded songs in BitChord/lyrics and embed lyrics tags."
+            detail="Save synced lyrics alongside downloaded songs and embed lyrics tags."
             icon={<Quote size={18} />}
             checked={downloadLyrics}
             onChange={(on) => setDownloadSettings({ downloadLyrics: on })}
           />
           <Toggle
             label="Download animated song art"
-            detail="Save Apple Music or Spotify motion artwork alongside downloaded songs in BitChord/thumbnails."
+            detail="Save Apple Music or Spotify motion artwork alongside downloaded songs."
             icon={<Sparkles size={18} />}
             checked={downloadAnimatedArt}
             onChange={(on) => setDownloadSettings({ downloadAnimatedArt: on })}
