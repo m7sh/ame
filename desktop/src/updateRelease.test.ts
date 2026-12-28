@@ -100,6 +100,11 @@ describe('updateRelease', () => {
     expect(readRelease(null, '1.11.0', 'nsis', 'x64')).toBeNull();
   });
 
+  it('ignores older releases such as v3.0.0 and v4.0.0 when running 5.0.0', () => {
+    expect(readRelease(release({ tag_name: 'v3.0.0', assets: [] }), '5.0.0', 'deb', 'x64')).toBeNull();
+    expect(readRelease(release({ tag_name: 'v4.0.0', assets: [] }), '5.0.0', 'deb', 'x64')).toBeNull();
+  });
+
   it('still offers a release without an installer for this machine, for its release page', () => {
     const update = readRelease(release({ assets: [] }), '1.11.0', 'nsis', 'x64');
     expect(update?.asset).toBeNull();

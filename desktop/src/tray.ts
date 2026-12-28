@@ -496,6 +496,28 @@ function toggleTrayPopup(): void {
 function refreshTrayMenu(): void {
   if (!tray) return;
   tray.setToolTip(formatTrayTooltip(playbackState));
+  if (process.platform === 'linux') {
+    const win = trayWindowGetter?.() ?? null;
+    const menu = Menu.buildFromTemplate(
+      buildTrayMenuTemplate(playbackState, {
+        windowVisible: isWindowVisible(win),
+        onAction: sendTrayAction,
+        onShow: () => {
+          if (trayWindowCreator) showWindow(trayWindowGetter?.() ?? null, trayWindowCreator);
+        },
+        onHide: () => {
+          const target = trayWindowGetter?.();
+          if (target && !target.isDestroyed()) target.hide();
+        },
+        onQuit: () => {
+          quitting = true;
+          app.quit();
+        },
+      }),
+    );
+    tray.setContextMenu(menu);
+    return;
+  }
   pushPopupState();
 }
 
@@ -505,10 +527,16 @@ function buildTray(getWindow: () => BrowserWindow | null, create: () => void): T
   const icon = new Tray(trayImage());
   tray = icon;
   refreshTrayMenu();
+
+  if (process.platform === 'linux') {
+    icon.on('click', () => showWindow(getWindow(), create));
+    return icon;
+  }
+
   ensureTrayPopup();
 
-  // Left click restores BitChord on Windows/Linux (or toggles the glass menu on macOS);
-  // right click always opens the custom BitChord glass tray menu.
+  // Left click restores ame on Windows (or toggles the glass menu on macOS);
+  // right click always opens the custom ame glass tray menu.
   icon.on('click', () => {
     if (process.platform === 'darwin') {
       toggleTrayPopup();
@@ -606,5 +634,3 @@ export function closeToTray(window: BrowserWindow, event: Electron.Event): void 
   })();
 }
 
-// Keep Menu referenced only for optional native menu template builders/tests.
-void Menu;

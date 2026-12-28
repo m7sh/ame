@@ -1,8 +1,8 @@
 {
   "name": "@bitchord/desktop",
   "private": true,
-  "version": "1.11.0",
-  "description": "BitChord for Windows, macOS and Linux",
+  "version": "5.0.0",
+  "description": "ame desktop music player (based on TeamBitChord/BitChord-PC)",
   "author": "Kushagra Singh",
   "homepage": "https://bitchord.in",
   "main": "out/main.cjs",
