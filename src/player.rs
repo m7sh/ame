@@ -334,7 +334,7 @@ impl RustPlayer {
                         .await;
                 }
             }
-            AudioEvent::Ended { deck_id, .. } => {
+            AudioEvent::Ended { deck_id, generation } => {
                 if deck_id != self.active_deck.load(Ordering::Relaxed) {
                     return;
                 }
@@ -343,6 +343,7 @@ impl RustPlayer {
                     // A crossfade successor is currently resolving and will take over momentarily.
                     return;
                 }
+                let _ = generation;
                 self.on_track_eof().await;
             }
             AudioEvent::Error { deck_id, message } => {
@@ -467,6 +468,7 @@ impl RustPlayer {
                 });
             }
             LoopMode::Off | LoopMode::LoopAll => {
+                self.crossfade_pending_gen.store(u64::MAX, Ordering::SeqCst);
                 let _ = self.tx_ev.send(PlayerEvent::QueueChanged(queue_snapshot));
                 if let Some(next_tr) = next_opt {
                     self.start_track(next_tr, 0.0).await;

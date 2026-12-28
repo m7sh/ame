@@ -210,4 +210,70 @@ mod tests {
 
         player.shutdown().await;
     }
+
+    fn write_tiny_wav(path: &std::path::Path, sample_rate: u32, frames: u32) {
+        let mut buf = Vec::with_capacity(44 + frames as usize * 4);
+        let data_len = frames * 4;
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36 + data_len).to_le_bytes());
+        buf.extend_from_slice(b"WAVEfmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        buf.extend_from_slice(&2u16.to_le_bytes()); // stereo
+        buf.extend_from_slice(&sample_rate.to_le_bytes());
+        buf.extend_from_slice(&(sample_rate * 4).to_le_bytes());
+        buf.extend_from_slice(&4u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&data_len.to_le_bytes());
+        for i in 0..frames {
+            let s = ((i as f32 * 0.05).sin() * 4000.0) as i16;
+            buf.extend_from_slice(&s.to_le_bytes());
+            buf.extend_from_slice(&s.to_le_bytes());
+        }
+        std::fs::write(path, buf).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_audio_engine_emits_eof_and_no_seek_deadlock() {
+        use crate::audio_engine::{AudioEngine, AudioEvent, AudioSourceSpec};
+        let wav = std::path::PathBuf::from("/tmp/ame_eof_test.wav");
+        write_tiny_wav(&wav, 48_000, 4_800); // 100 ms stereo PCM
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let engine = AudioEngine::new(tx, reqwest::Client::new(), tokio::runtime::Handle::current());
+        let spec = AudioSourceSpec {
+            url: wav.to_string_lossy().to_string(),
+            cached_path: Some(wav.to_string_lossy().to_string()),
+            headers: Vec::new(),
+            mime_type: "audio/wav".to_string(),
+            duration_hint: 0.1,
+            loudness_db: 0.0,
+        };
+        engine.load_and_play(0, spec, 0.0);
+        engine.activate_deck(0);
+        engine.seek_to(0.0);
+        engine.seek_rel(0.01);
+
+        // Give decoder_worker a moment to decode the entire WAV and hit UnexpectedEof
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        // Drain audio buffer like a real cpal output callback would
+        engine.drain_deck_for_test(6_000);
+
+        let mut saw_ended = false;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline {
+            if let Ok(Some(ev)) =
+                tokio::time::timeout(std::time::Duration::from_millis(150), rx.recv()).await
+            {
+                if matches!(ev, AudioEvent::Ended { deck_id: 0, .. }) {
+                    saw_ended = true;
+                    break;
+                }
+            }
+        }
+        engine.shutdown();
+        let _ = std::fs::remove_file(&wav);
+        assert!(saw_ended, "AudioEngine must emit Ended cleanly when a track finishes");
+    }
 }

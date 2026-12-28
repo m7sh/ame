@@ -1142,8 +1142,13 @@ impl AudioEngine {
                         let eof = !mx.crossfade.active
                             && mx.decks[d].active
                             && mx.decks[d].eof_reached
-                            && mx.decks[d].eof_emitted
-                            && mx.decks[d].available_frames() < 2;
+                            && mx.decks[d].available_frames() < 2
+                            && (mx.decks[d].eof_emitted || mx.decks[d].played_frames > 0 || !mx.paused);
+                        // Ensure `eof_emitted` is set even if cpal callback missed a final silent tick
+                        if eof && !mx.decks[d].eof_emitted {
+                            mx.decks[d].eof_emitted = true;
+                            mx.decks[d].buffering = false;
+                        }
                         let levels = mx.take_stereo_db();
                         (d, gen_id, running, buf, deck_pos, deck_dur, eof, levels)
                     };
@@ -1506,13 +1511,17 @@ impl AudioEngine {
             let packet = match probed.format.next_packet() {
                 Ok(p) => p,
                 Err(SymphoniaError::IoError(ref e))
-                    if e.kind() == io::ErrorKind::UnexpectedEof =>
+                    if e.kind() == io::ErrorKind::UnexpectedEof
+                        || e.to_string().to_ascii_lowercase().contains("end of stream")
+                        || e.to_string().to_ascii_lowercase().contains("unexpected eof") =>
                 {
-                    let mut mx = mixer.lock().unwrap();
-                    if mx.decks[deck_id].generation == gen_id {
-                        mx.decks[deck_id].eof_reached = true;
-                        mx.decks[deck_id].buffering = false;
-                    }
+                    {
+                        let mut mx = mixer.lock().unwrap();
+                        if mx.decks[deck_id].generation == gen_id {
+                            mx.decks[deck_id].eof_reached = true;
+                            mx.decks[deck_id].buffering = false;
+                        }
+                    } // MUST drop `mx` before polling/sleeping below to avoid self-deadlock!
                     // Stay alive briefly in case user seeks back before EOF finishes playing
                     while !is_canceled() {
                         if seek_req.lock().unwrap().is_some() {
@@ -1532,23 +1541,35 @@ impl AudioEngine {
                 }
                 Err(SymphoniaError::IoError(e)) => {
                     if !is_canceled() {
-                        let played_any = {
+                        let (pos, dur, played_any) = {
                             let mx = mixer.lock().unwrap();
-                            mx.decks[deck_id].played_frames > 0
+                            let d = &mx.decks[deck_id];
+                            (d.pos_secs(), d.duration_secs, d.played_frames > 0)
                         };
-                        if played_any {
-                            let _ = ev_tx.send(AudioEvent::Error {
-                                deck_id,
-                                message: format!("Stream interrupted: {e}"),
-                            });
-                        } else {
-                            let _ = ev_tx.send(AudioEvent::Error {
-                                deck_id,
-                                message: format!("Stream read failed: {e}"),
-                            });
+                        let near_end = dur > 5.0 && pos + 6.0 >= dur;
+                        if near_end || e.to_string().to_ascii_lowercase().contains("eof") {
+                            let mut mx = mixer.lock().unwrap();
+                            if mx.decks[deck_id].generation == gen_id {
+                                mx.decks[deck_id].eof_reached = true;
+                                mx.decks[deck_id].buffering = false;
+                            }
+                            return;
                         }
+                        let mut mx = mixer.lock().unwrap();
+                        if mx.decks[deck_id].generation == gen_id {
+                            mx.decks[deck_id].buffering = false;
+                        }
+                        drop(mx);
+                        let _ = ev_tx.send(AudioEvent::Error {
+                            deck_id,
+                            message: if played_any {
+                                format!("Stream interrupted: {e}")
+                            } else {
+                                format!("Stream read failed: {e}")
+                            },
+                        });
                     }
-                    break;
+                    return;
                 }
                 Err(SymphoniaError::ResetRequired) => {
                     if let Some(ref mut d) = opus_dec {
@@ -1564,18 +1585,20 @@ impl AudioEngine {
                     if mx.decks[deck_id].generation == gen_id {
                         let dur = mx.decks[deck_id].duration_secs;
                         let pos = mx.decks[deck_id].pos_secs();
-                        if dur > 5.0 && pos + 5.0 < dur && !is_canceled() {
+                        let near_end = dur > 5.0 && pos + 8.0 >= dur;
+                        if !near_end && !is_canceled() {
+                            mx.decks[deck_id].buffering = false;
                             drop(mx);
                             let _ = ev_tx.send(AudioEvent::Error {
                                 deck_id,
                                 message: format!("Decode stream error: {e}"),
                             });
-                            break;
+                            return;
                         }
                         mx.decks[deck_id].eof_reached = true;
                         mx.decks[deck_id].buffering = false;
                     }
-                    break;
+                    return;
                 }
             };
 
@@ -1635,7 +1658,14 @@ impl AudioEngine {
                         }
                     }
                     Err(SymphoniaError::DecodeError(_)) => continue,
-                    Err(_) => break,
+                    Err(_) => {
+                        let mut mx = mixer.lock().unwrap();
+                        if mx.decks[deck_id].generation == gen_id {
+                            mx.decks[deck_id].eof_reached = true;
+                            mx.decks[deck_id].buffering = false;
+                        }
+                        return;
+                    }
                 }
             }
         }
@@ -1702,8 +1732,11 @@ impl AudioEngine {
                 mx.active_deck
             }
         };
-        let handles = self.handles.lock().unwrap();
-        *handles[active_deck].seek_req.lock().unwrap() = Some(seconds.max(0.0));
+        let seek_arc = {
+            let handles = self.handles.lock().unwrap();
+            handles[active_deck].seek_req.clone()
+        };
+        *seek_arc.lock().unwrap() = Some(seconds.max(0.0));
     }
 
     pub fn seek_rel(&self, delta: f64) {
@@ -1722,8 +1755,11 @@ impl AudioEngine {
         } else {
             (cur + delta).max(0.0)
         };
-        let handles = self.handles.lock().unwrap();
-        *handles[active_deck].seek_req.lock().unwrap() = Some(target);
+        let seek_arc = {
+            let handles = self.handles.lock().unwrap();
+            handles[active_deck].seek_req.clone()
+        };
+        *seek_arc.lock().unwrap() = Some(target);
     }
 
     pub fn set_eq_gains(&self, gains_db: &[f64; 7]) {
@@ -1771,6 +1807,13 @@ impl AudioEngine {
     pub fn shutdown(&self) {
         self.shutdown.store(true, Ordering::Relaxed);
         self.stop_all();
+    }
+
+    #[cfg(test)]
+    pub fn drain_deck_for_test(&self, frames: usize) {
+        let mut buf = vec![0.0f32; frames * 2];
+        let mut mx = self.mixer.lock().unwrap();
+        mx.fill_output(&mut buf, 2);
     }
 }
 

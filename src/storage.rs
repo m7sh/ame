@@ -31,8 +31,12 @@ fn atomic_write_json<T: Serialize>(path: &Path, val: &T) {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct TracksPayload {
+pub fn atomic_write_json_pub<T: Serialize>(path: &Path, val: &T) {
+    atomic_write_json(path, val);
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TracksPayload {
     #[serde(default = "default_version")]
     version: u32,
     #[serde(default)]
@@ -131,12 +135,16 @@ impl FavouritesStore {
     }
 }
 
+#[derive(Clone)]
 pub struct RecentHistoryStore {
     path: PathBuf,
     tracks: Vec<Track>,
 }
 
 impl RecentHistoryStore {
+    pub fn clone_bg(&self) -> Self {
+        self.clone()
+    }
     pub fn load_default() -> Self {
         Self::load_at(data_dir().join("recent.json"))
     }
@@ -158,17 +166,25 @@ impl RecentHistoryStore {
         self.tracks.clone()
     }
 
-    pub fn record(&mut self, track: &Track) {
+    pub fn record_in_memory(&mut self, track: &Track) -> (PathBuf, TracksPayload) {
         self.tracks.retain(|t| t.id != track.id);
         self.tracks.insert(0, track.clone());
         self.tracks.truncate(50);
-        atomic_write_json(
-            &self.path,
-            &TracksPayload {
+        (
+            self.path.clone(),
+            TracksPayload {
                 version: 1,
                 tracks: self.tracks.clone(),
             },
-        );
+        )
+    }
+
+    pub fn record(&mut self, track: &Track) {
+        let (p, payload) = self.record_in_memory(track);
+        atomic_write_json(&p, &payload);
+    }
+    pub fn write_payload(path: &Path, payload: &TracksPayload) {
+        atomic_write_json(path, payload);
     }
 }
 
@@ -217,7 +233,7 @@ struct StoredDayBucket {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct MonthStatsBucket {
+pub struct MonthStatsBucket {
     #[serde(default = "default_version")]
     version: u32,
     #[serde(default)]
@@ -252,12 +268,16 @@ impl Default for MonthStatsBucket {
     }
 }
 
+#[derive(Clone)]
 pub struct StatsStore {
     dir: PathBuf,
     buckets: HashMap<String, MonthStatsBucket>,
 }
 
 impl StatsStore {
+    pub fn clone_bg(&self) -> Self {
+        self.clone()
+    }
     pub fn load_default() -> Self {
         Self {
             dir: data_dir().join("stats"),
@@ -286,7 +306,7 @@ impl StatsStore {
         }
     }
 
-    pub fn record_play(&mut self, track: &Track) {
+    pub fn record_play_in_memory(&mut self, track: &Track) -> (PathBuf, MonthStatsBucket) {
         let now = Local::now();
         let ym = format!("{:04}-{:02}", now.year(), now.month());
         let day = format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day());
@@ -325,7 +345,13 @@ impl StatsStore {
         });
         te.plays += 1;
         b.artists.entry(artist).or_default().plays += 1;
-        self.save_bucket(&ym);
+        let snap = b.clone();
+        (self.dir.join(format!("{ym}.json")), snap)
+    }
+
+    pub fn record_play(&mut self, track: &Track) {
+        let (p, b) = self.record_play_in_memory(track);
+        atomic_write_json(&p, &b);
     }
 
     pub fn record_listening(&mut self, track: &Track, seconds: f64) {

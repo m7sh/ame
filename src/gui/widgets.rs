@@ -379,6 +379,17 @@ pub fn circle_play_button(
     resp
 }
 
+pub fn paint_rounded_texture(
+    ui: &Ui,
+    rect: Rect,
+    tex: &TextureHandle,
+    rounding: u8,
+) {
+    egui::Image::from_texture((tex.id(), rect.size()))
+        .corner_radius(CornerRadius::same(rounding))
+        .paint_at(ui, rect);
+}
+
 pub fn draw_artwork(
     ui: &mut Ui,
     size: Vec2,
@@ -388,21 +399,16 @@ pub fn draw_artwork(
     label: &str,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let p = ui.painter();
     if let Some(t) = tex {
-        p.image(
-            t.id(),
-            rect,
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
-        p.rect_stroke(
+        paint_rounded_texture(ui, rect, t, rounding);
+        ui.painter().rect_stroke(
             rect,
             CornerRadius::same(rounding),
             Stroke::new(1.0, c32a(theme.border, 70)),
             StrokeKind::Inside,
         );
     } else {
+        let p = ui.painter();
         p.rect_filled(rect, CornerRadius::same(rounding), c32(theme.surface));
         p.rect_stroke(
             rect,
@@ -533,24 +539,28 @@ pub fn draw_vu_meters(
     }
 }
 
-/// Interactive seek bar. Returns `Some(target_seconds)` when the user clicks or releases a drag.
+/// Interactive seek bar. Tracks drag smoothly without snapping back until release.
 pub fn draw_seek_bar(
     ui: &mut Ui,
     pos: f64,
     duration: f64,
     is_buffering: bool,
+    dragging_frac: &mut Option<f64>,
     theme: &ThemeColors,
     time_sec: f64,
 ) -> Option<f64> {
     let mut seek_to = None;
+    let display_pos = dragging_frac
+        .map(|f| (f * duration).clamp(0.0, duration))
+        .unwrap_or(pos);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.label(
-            egui::RichText::new(format_seconds(pos))
+            egui::RichText::new(format_seconds(display_pos))
                 .font(FontId::monospace(11.0))
                 .color(c32(theme.subtext)),
         );
-        let avail = (ui.available_width() - 52.0).max(80.0);
+        let avail = (ui.available_width() - 56.0).max(80.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(avail, 16.0), Sense::click_and_drag());
         let cy = rect.center().y;
         let track_h = if resp.hovered() || resp.dragged() { 5.0 } else { 3.5 };
@@ -562,7 +572,7 @@ pub fn draw_seek_bar(
         p.rect_filled(track, CornerRadius::same(3), c32(theme.chip));
 
         let frac = if duration > 0.5 {
-            (pos / duration).clamp(0.0, 1.0) as f32
+            dragging_frac.unwrap_or_else(|| (pos / duration).clamp(0.0, 1.0)) as f32
         } else {
             0.0
         };
@@ -586,34 +596,43 @@ pub fn draw_seek_bar(
             );
         }
 
-        let active_ptr = resp.interact_pointer_pos().or_else(|| resp.hover_pos());
-        if (resp.hovered() || resp.dragged()) && duration > 0.5 {
-            let thumb_x = if resp.dragged() {
-                active_ptr.map(|pt| pt.x.clamp(track.left(), track.right())).unwrap_or(track.left() + fill_w)
-            } else {
-                track.left() + fill_w
-            };
-            p.circle_filled(pos2(thumb_x, cy), 6.0, c32(theme.foreground));
-            if let Some(pt) = active_ptr {
-                let hf = ((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
-                if resp.hovered() || resp.dragged() {
-                    let preview = format_seconds(hf * duration);
-                    p.text(
-                        pos2(pt.x.clamp(track.left() + 18.0, track.right() - 18.0), rect.top() - 8.0),
-                        Align2::CENTER_BOTTOM,
-                        preview,
-                        FontId::monospace(10.0),
-                        c32(theme.foreground),
-                    );
-                }
+        if resp.dragged() && duration > 0.5 {
+            if let Some(pt) = resp.interact_pointer_pos() {
+                *dragging_frac = Some(((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64);
             }
         }
 
-        if (resp.clicked() || resp.drag_stopped()) && duration > 0.5 {
-            if let Some(pt) = resp.interact_pointer_pos() {
-                let f = ((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+        let active_ptr = resp.interact_pointer_pos().or_else(|| resp.hover_pos());
+        if (resp.hovered() || resp.dragged()) && duration > 0.5 {
+            let thumb_x = track.left() + fill_w;
+            p.circle_filled(pos2(thumb_x, cy), 6.0, c32(theme.foreground));
+            if let Some(pt) = active_ptr {
+                let hf = ((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+                let preview = format_seconds(hf * duration);
+                let fg = ui.ctx().layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::new("seek_preview_tip"),
+                ));
+                let tip_pos = pos2(pt.x.clamp(track.left() + 22.0, track.right() - 22.0), rect.top() - 10.0);
+                let tip_rect = Rect::from_center_size(tip_pos, vec2(44.0, 18.0));
+                fg.rect_filled(tip_rect, CornerRadius::same(5), c32(theme.surface));
+                fg.rect_stroke(tip_rect, CornerRadius::same(5), Stroke::new(1.0, c32a(theme.accent, 140)), StrokeKind::Inside);
+                fg.text(tip_pos, Align2::CENTER_CENTER, preview, FontId::monospace(10.0), c32(theme.foreground));
+            }
+        }
+
+        if resp.drag_stopped() && duration > 0.5 {
+            if let Some(f) = dragging_frac.take() {
                 seek_to = Some(f * duration);
             }
+        } else if resp.clicked() && duration > 0.5 {
+            if let Some(pt) = resp.interact_pointer_pos() {
+                let f = ((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+                *dragging_frac = None;
+                seek_to = Some(f * duration);
+            }
+        } else if !resp.dragged() {
+            *dragging_frac = None;
         }
 
         ui.label(
@@ -730,17 +749,21 @@ pub fn draw_track_row(
         );
     }
 
-    // Thumbnail
+    // Active-row accent bar
+    if is_current {
+        ui.painter().rect_filled(
+            Rect::from_min_size(pos2(rect.left(), rect.top() + 10.0), vec2(3.0, row_h - 20.0)),
+            CornerRadius::same(2),
+            c32(theme.accent),
+        );
+    }
+
+    // Thumbnail with true rounded clipping
     let art_rect = Rect::from_center_size(pos2(rect.left() + 56.0, rect.center().y), vec2(36.0, 36.0));
     if let Some(t) = thumb {
-        ui.painter().image(
-            t.id(),
-            art_rect,
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
+        paint_rounded_texture(ui, art_rect, t, 6);
     } else {
-        ui.painter().rect_filled(art_rect, CornerRadius::same(5), c32(theme.surface));
+        ui.painter().rect_filled(art_rect, CornerRadius::same(6), c32(theme.surface));
         ui.painter().text(
             art_rect.center(),
             Align2::CENTER_CENTER,

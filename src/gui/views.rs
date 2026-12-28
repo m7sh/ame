@@ -7,7 +7,7 @@ use crate::equalizer::{EQ_BANDS_HZ, EQ_PRESETS, compute_preamp_db, get_eq_preset
 use crate::gui::widgets::{
     Icon, circle_play_button, draw_artwork, draw_seek_bar, draw_spectrum,
     draw_track_row, draw_volume_slider, draw_vu_meters, icon_button, loop_icon, paint_icon,
-    truncate_to_width,
+    paint_rounded_texture, truncate_to_width,
 };
 use crate::gui::{AmeApp, ModalMode, ViewId};
 use crate::models::{Album, Artist, Playlist, Track, format_seconds};
@@ -369,18 +369,20 @@ pub fn draw_right_panel(app: &mut AmeApp, ui: &mut Ui) {
 
                 if let Some(tr) = cur_opt {
                     let is_fav = app.is_fav(&tr.id);
-                    ui.horizontal(|ui| {
+                ui.horizontal(|ui| {
+                    let text_w = (ui.available_width() - 36.0).max(80.0);
+                    ui.allocate_ui(vec2(text_w, 56.0), |ui| {
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new(truncate_to_width(&tr.title, 28.0))
-                                    .size(17.0)
+                                RichText::new(truncate_to_width(&tr.title, text_w / 7.8))
+                                    .size(16.5)
                                     .strong()
                                     .color(c32(t.foreground)),
                             );
                             if ui
                                 .add(
                                     egui::Label::new(
-                                        RichText::new(truncate_to_width(&tr.artist, 32.0))
+                                        RichText::new(truncate_to_width(&tr.artist, text_w / 6.8))
                                             .size(13.0)
                                             .color(c32(t.subtext)),
                                     )
@@ -396,7 +398,7 @@ pub fn draw_right_panel(app: &mut AmeApp, ui: &mut Ui) {
                                 if ui
                                     .add(
                                         egui::Label::new(
-                                            RichText::new(truncate_to_width(&tr.album, 32.0))
+                                            RichText::new(truncate_to_width(&tr.album, text_w / 6.2))
                                                 .size(11.5)
                                                 .color(c32(t.muted)),
                                         )
@@ -410,21 +412,22 @@ pub fn draw_right_panel(app: &mut AmeApp, ui: &mut Ui) {
                                 }
                             }
                         });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icon_button(
-                                ui,
-                                30.0,
-                                if is_fav { Icon::HeartFilled } else { Icon::Heart },
-                                c32(if is_fav { t.accent } else { t.muted }),
-                                c32(t.hover),
-                                "Like / Unlike",
-                            )
-                            .clicked()
-                            {
-                                app.toggle_fav(&tr);
-                            }
-                        });
                     });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_button(
+                            ui,
+                            30.0,
+                            if is_fav { Icon::HeartFilled } else { Icon::Heart },
+                            c32(if is_fav { t.accent } else { t.muted }),
+                            c32(t.hover),
+                            "Like / Unlike",
+                        )
+                        .clicked()
+                        {
+                            app.toggle_fav(&tr);
+                        }
+                    });
+                });
 
                     ui.add_space(10.0);
 
@@ -541,12 +544,7 @@ pub fn draw_right_panel(app: &mut AmeApp, ui: &mut Ui) {
                         }
                         let art_r = egui::Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(32.0, 32.0));
                         if let Some(tex) = app.textures.get(&qt.id) {
-                            ui.painter().image(
-                                tex.id(),
-                                art_r,
-                                egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
+                            paint_rounded_texture(ui, art_r, tex, 5);
                         } else {
                             ui.painter().rect_filled(art_r, CornerRadius::same(5), c32(t.surface));
                         }
@@ -587,10 +585,11 @@ pub fn draw_player_bar(app: &mut AmeApp, ui: &mut Ui) {
         .frame(frame)
         .show(ui, |ui| {
             let total_w = ui.available_width();
-            let side_w = (total_w * 0.28).clamp(200.0, 310.0);
-            let center_w = (total_w - side_w * 2.0 - 24.0).max(280.0);
+            let side_w = ((total_w - 320.0) * 0.5).clamp(170.0, 300.0);
+            let center_w = (total_w - side_w * 2.0 - 20.0).max(260.0);
 
             ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 // LEFT: current track info
                 ui.allocate_ui_with_layout(vec2(side_w, 60.0), Layout::left_to_right(Align::Center), |ui| {
                     if let Some(tr) = app.current_track.clone() {
@@ -598,26 +597,27 @@ pub fn draw_player_bar(app: &mut AmeApp, ui: &mut Ui) {
                         if draw_artwork(ui, vec2(48.0, 48.0), tex, &t, 7, &tr.title).clicked() {
                             app.show_right_panel = true;
                         }
-                        ui.add_space(10.0);
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(truncate_to_width(&tr.title, 24.0))
-                                    .size(13.5)
-                                    .strong()
-                                    .color(c32(t.foreground)),
-                            );
-                            ui.label(
-                                RichText::new(truncate_to_width(&tr.artist, 26.0))
-                                    .size(11.5)
-                                    .color(c32(t.muted)),
-                            );
-                            if app.is_buffering {
+                        ui.add_space(6.0);
+                        let meta_w = (side_w - 94.0).max(60.0);
+                        ui.allocate_ui(vec2(meta_w, 42.0), |ui| {
+                            ui.vertical(|ui| {
                                 ui.label(
-                                    RichText::new("Buffering…")
-                                        .size(10.0)
-                                        .color(c32(t.accent)),
+                                    RichText::new(truncate_to_width(&tr.title, meta_w / 7.2))
+                                        .size(13.0)
+                                        .strong()
+                                        .color(c32(t.foreground)),
                                 );
-                            }
+                                let sub_txt = if app.is_buffering {
+                                    format!("Buffering… · {}", tr.artist)
+                                } else {
+                                    tr.artist.clone()
+                                };
+                                ui.label(
+                                    RichText::new(truncate_to_width(&sub_txt, meta_w / 6.2))
+                                        .size(11.0)
+                                        .color(c32(if app.is_buffering { t.accent } else { t.muted })),
+                                );
+                            });
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let is_fav = app.is_fav(&tr.id);
@@ -646,7 +646,8 @@ pub fn draw_player_bar(app: &mut AmeApp, ui: &mut Ui) {
                 // CENTER: transport controls + seek bar
                 ui.allocate_ui_with_layout(vec2(center_w, 60.0), Layout::top_down(Align::Center), |ui| {
                     ui.horizontal(|ui| {
-                        let gap = (ui.available_width() - 186.0) * 0.5;
+                        let controls_w = 28.0 * 4.0 + 38.0 + 10.0 * 4.0;
+                        let gap = ((ui.available_width() - controls_w) * 0.5).max(0.0);
                         if gap > 0.0 {
                             ui.add_space(gap);
                         }
@@ -691,7 +692,15 @@ pub fn draw_player_bar(app: &mut AmeApp, ui: &mut Ui) {
                         }
                     });
                     ui.add_space(2.0);
-                    if let Some(target) = draw_seek_bar(ui, app.pos, app.duration, app.is_buffering, &t, time_sec) {
+                    if let Some(target) = draw_seek_bar(
+                        ui,
+                        app.pos,
+                        app.duration,
+                        app.is_buffering,
+                        &mut app.dragging_seek_frac,
+                        &t,
+                        time_sec,
+                    ) {
                         app.seek_to(target);
                     }
                 });
@@ -818,12 +827,7 @@ fn draw_home(app: &mut AmeApp, ui: &mut Ui) {
                     ui.painter().rect_filled(r, CornerRadius::same(8), bg);
                     let art_r = egui::Rect::from_min_size(r.min, vec2(56.0, 56.0));
                     if let Some(tex) = app.textures.get(&tr.id) {
-                        ui.painter().image(
-                            tex.id(),
-                            art_r,
-                            egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
+                        paint_rounded_texture(ui, art_r, tex, 8);
                     } else {
                         ui.painter().rect_filled(art_r, CornerRadius::same(8), c32(t.chip));
                     }
@@ -1081,13 +1085,15 @@ fn draw_library(app: &mut AmeApp, ui: &mut Ui) {
 
 fn draw_queue(app: &mut AmeApp, ui: &mut Ui) {
     let t = app.theme_mgr.current_theme.clone();
+    let q_total_secs: u64 = app.queue.iter().map(|x| x.duration_seconds).sum();
     ui.horizontal(|ui| {
         ui.label(RichText::new("Playback Queue").size(26.0).strong().color(c32(t.foreground)));
-        ui.label(
-            RichText::new(format!("({} up next)", app.queue.len()))
-                .size(13.0)
-                .color(c32(t.muted)),
-        );
+        let meta = if q_total_secs > 0 {
+            format!("({} up next · {})", app.queue.len(), format_seconds(q_total_secs as f64))
+        } else {
+            format!("({} up next)", app.queue.len())
+        };
+        ui.label(RichText::new(meta).size(13.0).color(c32(t.muted)));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if chip_btn(ui, "Clear", false, &t).clicked() {
@@ -1356,7 +1362,8 @@ fn draw_equalizer(app: &mut AmeApp, ui: &mut Ui) {
                                 .font(FontId::monospace(10.5))
                                 .color(c32(if gains[i].abs() > 0.1 { t.accent } else { t.muted })),
                         );
-                        ui.add_space(4.0);
+                        ui.add_space(6.0);
+                        ui.spacing_mut().slider_width = 140.0;
                         let resp = ui.add(
                             egui::Slider::new(&mut gains[i], -12.0..=12.0)
                                 .vertical()
@@ -1365,7 +1372,7 @@ fn draw_equalizer(app: &mut AmeApp, ui: &mut Ui) {
                         if resp.changed() {
                             changed = true;
                         }
-                        ui.add_space(4.0);
+                        ui.add_space(6.0);
                         ui.label(
                             RichText::new(hz_lbl)
                                 .font(FontId::monospace(11.0))
@@ -1532,7 +1539,7 @@ fn draw_settings(app: &mut AmeApp, ui: &mut Ui) {
 
     ui.add_space(12.0);
     settings_group(ui, "STORAGE & CACHE", &t, |ui| {
-        let (bytes, files) = app.audio_cache.cache_size_bytes();
+        let (bytes, files) = app.cached_audio_stats;
         let mb = bytes as f64 / (1024.0 * 1024.0);
         ui.horizontal(|ui| {
             ui.label(
@@ -1541,6 +1548,7 @@ fn draw_settings(app: &mut AmeApp, ui: &mut Ui) {
             );
             if chip_btn(ui, "Clear Audio Cache", false, &t).clicked() {
                 let freed = app.audio_cache.clear_cache();
+                app.cached_audio_stats = (0, 0);
                 app.notify(format!("Cleared {:.1} MiB of cached audio", freed as f64 / 1_048_576.0));
             }
             if chip_btn(ui, "Clear Art Cache", false, &t).clicked() {
@@ -1709,31 +1717,41 @@ fn draw_album_grid(app: &mut AmeApp, ui: &mut Ui, albums: &[Album]) {
         for (i, al) in albums.iter().enumerate() {
             app.ensure_thumb_url(&al.id, &al.thumbnail);
             let tex = app.textures.get(&al.id);
-            let resp = ui
-                .allocate_ui(vec2(card_w, card_w + 54.0), |ui| {
-                    let dr = Frame::new()
-                        .fill(c32(t.surface))
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            draw_artwork(ui, vec2(card_w - 20.0, card_w - 20.0), tex, &t, 8, &al.title);
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new(truncate_to_width(&al.title, (card_w - 20.0) / 7.5))
-                                    .size(12.5)
-                                    .strong()
-                                    .color(c32(t.foreground)),
-                            );
-                            ui.label(
-                                RichText::new(truncate_to_width(&al.artist, (card_w - 20.0) / 6.8))
-                                    .size(11.0)
-                                    .color(c32(t.muted)),
-                            );
-                        })
-                        .response;
-                    dr.interact(Sense::click())
-                })
-                .inner;
+            let (card_rect, resp) = ui.allocate_exact_size(vec2(card_w, card_w + 54.0), Sense::click());
+            let bg = if resp.hovered() { c32(t.hover) } else { c32(t.surface) };
+            ui.painter().rect_filled(card_rect, CornerRadius::same(10), bg);
+            ui.painter().rect_stroke(
+                card_rect,
+                CornerRadius::same(10),
+                Stroke::new(1.0, c32a(if resp.hovered() { t.accent } else { t.border }, if resp.hovered() { 110 } else { 45 })),
+                egui::StrokeKind::Inside,
+            );
+            let art_rect = egui::Rect::from_min_size(card_rect.min + vec2(10.0, 10.0), vec2(card_w - 20.0, card_w - 20.0));
+            if let Some(t_tex) = tex {
+                paint_rounded_texture(ui, art_rect, t_tex, 8);
+            } else {
+                ui.painter().rect_filled(art_rect, CornerRadius::same(8), c32(t.chip));
+                ui.painter().circle_stroke(art_rect.center(), (card_w - 20.0) * 0.24, Stroke::new(2.0, c32a(t.accent, 110)));
+            }
+            if resp.hovered() {
+                let pr = egui::Rect::from_center_size(pos2(art_rect.right() - 22.0, art_rect.bottom() - 22.0), vec2(34.0, 34.0));
+                ui.painter().circle_filled(pr.center(), 17.0, c32(t.accent));
+                paint_icon(ui.painter(), pr.shrink(9.0).translate(vec2(1.0, 0.0)), Icon::Play, c32(t.ink));
+            }
+            ui.painter().text(
+                pos2(card_rect.left() + 10.0, art_rect.bottom() + 15.0),
+                Align2::LEFT_CENTER,
+                truncate_to_width(&al.title, (card_w - 20.0) / 7.2),
+                FontId::proportional(12.5),
+                c32(t.foreground),
+            );
+            ui.painter().text(
+                pos2(card_rect.left() + 10.0, art_rect.bottom() + 32.0),
+                Align2::LEFT_CENTER,
+                truncate_to_width(&al.artist, (card_w - 20.0) / 6.6),
+                FontId::proportional(11.0),
+                c32(t.muted),
+            );
             if resp.clicked() {
                 app.open_album(&al.id, &al.title);
             }
@@ -1752,31 +1770,41 @@ fn draw_playlist_grid(app: &mut AmeApp, ui: &mut Ui, playlists: &[Playlist]) {
         for (i, pl) in playlists.iter().enumerate() {
             app.ensure_thumb_url(&pl.id, &pl.thumbnail);
             let tex = app.textures.get(&pl.id);
-            let resp = ui
-                .allocate_ui(vec2(card_w, card_w + 54.0), |ui| {
-                    let dr = Frame::new()
-                        .fill(c32(t.surface))
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            draw_artwork(ui, vec2(card_w - 20.0, card_w - 20.0), tex, &t, 8, &pl.title);
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new(truncate_to_width(&pl.title, (card_w - 20.0) / 7.5))
-                                    .size(12.5)
-                                    .strong()
-                                    .color(c32(t.foreground)),
-                            );
-                            ui.label(
-                                RichText::new(truncate_to_width(&pl.author, (card_w - 20.0) / 6.8))
-                                    .size(11.0)
-                                    .color(c32(t.muted)),
-                            );
-                        })
-                        .response;
-                    dr.interact(Sense::click())
-                })
-                .inner;
+            let (card_rect, resp) = ui.allocate_exact_size(vec2(card_w, card_w + 54.0), Sense::click());
+            let bg = if resp.hovered() { c32(t.hover) } else { c32(t.surface) };
+            ui.painter().rect_filled(card_rect, CornerRadius::same(10), bg);
+            ui.painter().rect_stroke(
+                card_rect,
+                CornerRadius::same(10),
+                Stroke::new(1.0, c32a(if resp.hovered() { t.accent } else { t.border }, if resp.hovered() { 110 } else { 45 })),
+                egui::StrokeKind::Inside,
+            );
+            let art_rect = egui::Rect::from_min_size(card_rect.min + vec2(10.0, 10.0), vec2(card_w - 20.0, card_w - 20.0));
+            if let Some(t_tex) = tex {
+                paint_rounded_texture(ui, art_rect, t_tex, 8);
+            } else {
+                ui.painter().rect_filled(art_rect, CornerRadius::same(8), c32(t.chip));
+                ui.painter().circle_stroke(art_rect.center(), (card_w - 20.0) * 0.24, Stroke::new(2.0, c32a(t.accent, 110)));
+            }
+            if resp.hovered() {
+                let pr = egui::Rect::from_center_size(pos2(art_rect.right() - 22.0, art_rect.bottom() - 22.0), vec2(34.0, 34.0));
+                ui.painter().circle_filled(pr.center(), 17.0, c32(t.accent));
+                paint_icon(ui.painter(), pr.shrink(9.0).translate(vec2(1.0, 0.0)), Icon::Play, c32(t.ink));
+            }
+            ui.painter().text(
+                pos2(card_rect.left() + 10.0, art_rect.bottom() + 15.0),
+                Align2::LEFT_CENTER,
+                truncate_to_width(&pl.title, (card_w - 20.0) / 7.2),
+                FontId::proportional(12.5),
+                c32(t.foreground),
+            );
+            ui.painter().text(
+                pos2(card_rect.left() + 10.0, art_rect.bottom() + 32.0),
+                Align2::LEFT_CENTER,
+                truncate_to_width(&pl.author, (card_w - 20.0) / 6.6),
+                FontId::proportional(11.0),
+                c32(t.muted),
+            );
             if resp.clicked() {
                 app.open_playlist(&pl.id, &pl.title);
             }
@@ -1795,26 +1823,26 @@ fn draw_artist_grid(app: &mut AmeApp, ui: &mut Ui, artists: &[Artist]) {
         for (i, ar) in artists.iter().enumerate() {
             app.ensure_thumb_url(&ar.id, &ar.thumbnail);
             let tex = app.textures.get(&ar.id);
-            let resp = ui
-                .allocate_ui(vec2(card_w, card_w + 48.0), |ui| {
-                    let dr = Frame::new()
-                        .fill(c32(t.surface))
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            draw_artwork(ui, vec2(card_w - 20.0, card_w - 20.0), tex, &t, 40, &ar.name);
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new(truncate_to_width(&ar.name, (card_w - 20.0) / 7.5))
-                                    .size(12.5)
-                                    .strong()
-                                    .color(c32(t.foreground)),
-                            );
-                        })
-                        .response;
-                    dr.interact(Sense::click())
-                })
-                .inner;
+            let (card_rect, resp) = ui.allocate_exact_size(vec2(card_w, card_w + 42.0), Sense::click());
+            let bg = if resp.hovered() { c32(t.hover) } else { c32(t.surface) };
+            ui.painter().rect_filled(card_rect, CornerRadius::same(12), bg);
+            let art_side = card_w - 20.0;
+            let art_rect = egui::Rect::from_min_size(card_rect.min + vec2(10.0, 10.0), vec2(art_side, art_side));
+            let rad = (art_side * 0.5).min(255.0) as u8;
+            if let Some(t_tex) = tex {
+                paint_rounded_texture(ui, art_rect, t_tex, rad);
+            } else {
+                ui.painter().circle_filled(art_rect.center(), art_side * 0.5, c32(t.chip));
+                let ch = ar.name.chars().next().unwrap_or('♪').to_uppercase().to_string();
+                ui.painter().text(art_rect.center(), Align2::CENTER_CENTER, ch, FontId::proportional(24.0), c32(t.subtext));
+            }
+            ui.painter().text(
+                pos2(card_rect.center().x, art_rect.bottom() + 18.0),
+                Align2::CENTER_CENTER,
+                truncate_to_width(&ar.name, (card_w - 16.0) / 7.2),
+                FontId::proportional(12.5),
+                c32(t.foreground),
+            );
             if resp.clicked() {
                 app.open_artist(&ar.id, &ar.name);
             }

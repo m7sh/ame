@@ -189,6 +189,10 @@ pub struct AmeApp {
     pub sleep_remaining_s: u64,
     theme_dirty: bool,
     queue_dirty: bool,
+    pub cached_audio_stats: (u64, usize),
+    last_cache_stat_poll: Instant,
+    pub dragging_seek_frac: Option<f64>,
+    pub dragging_volume: Option<u8>,
 }
 
 impl AmeApp {
@@ -279,7 +283,7 @@ impl AmeApp {
             rx,
             player,
             ytm,
-            audio_cache,
+            audio_cache: audio_cache.clone(),
             artwork_cache,
             show_sidebar: settings_store.data.show_sidebar,
             show_right_panel: settings_store.data.show_right_panel,
@@ -376,6 +380,10 @@ impl AmeApp {
             sleep_remaining_s: 0,
             theme_dirty: true,
             queue_dirty: false,
+            cached_audio_stats: audio_cache.cache_size_bytes(),
+            last_cache_stat_poll: Instant::now(),
+            dragging_seek_frac: None,
+            dragging_volume: None,
         };
 
         app.apply_egui_theme(&cc.egui_ctx);
@@ -528,7 +536,10 @@ impl AmeApp {
                             p.append_autoplay_tracks(tracks).await;
                         });
                     }
-                    Err(_) => self.player.clear_autoplay_in_flight(),
+                    Err(e) => {
+                        self.player.clear_autoplay_in_flight();
+                        self.notify(format!("Autoplay failed: {e}"));
+                    }
                 },
                 BgMsg::ArtworkLoaded(id, img_opt) => {
                     self.artwork_cache.clear_in_flight(&id);
@@ -617,18 +628,16 @@ impl AmeApp {
                     self.song_info = None;
                     self.current_artwork = None;
                     if let Some(ref tr) = tr_opt {
-                        self.stats_store.record_play(tr);
-                        self.recent_store.record(tr);
+                        // Update UI memory immediately; flush JSON snapshots off the UI thread
+                        let (sp, sb) = self.stats_store.record_play_in_memory(tr);
+                        let (rp, rb) = self.recent_store.record_in_memory(tr);
                         self.home_recent = self.recent_store.all();
                         self.lb_client.submit_playing_now(tr);
                         self.ensure_artwork(tr);
-                        if let Some(img) = self.artwork_cache.get_cached(&tr.id) {
-                            self.current_artwork = Some(img);
-                            if self.settings.dynamic_art_tint {
-                                self.theme_mgr.apply_artwork_tint(self.current_artwork.as_ref());
-                                self.theme_dirty = true;
-                            }
-                        }
+                        self.rt.spawn_blocking(move || {
+                            crate::storage::atomic_write_json_pub(&sp, &sb);
+                            crate::storage::atomic_write_json_pub(&rp, &rb);
+                        });
                     } else if self.settings.dynamic_art_tint {
                         self.theme_mgr.apply_artwork_tint(None);
                         self.theme_dirty = true;
@@ -1464,8 +1473,14 @@ impl eframe::App for AmeApp {
             } else {
                 ctx.request_repaint_after(Duration::from_millis(200));
             }
-        } else if self.toast.is_some() || self.sleep_deadline.is_some() || self.is_any_loading() {
-            ctx.request_repaint_after(Duration::from_millis(250));
+        } else if self.toast.is_some()
+            || self.sleep_deadline.is_some()
+            || self.is_any_loading()
+            || self.spectrum_bands.iter().any(|&v| v > 0.01)
+            || self.left_db > -59.0
+            || self.right_db > -59.0
+        {
+            ctx.request_repaint_after(Duration::from_millis(50));
         }
 
         if let Some((_, ts)) = &self.toast {
@@ -1500,11 +1515,18 @@ impl eframe::App for AmeApp {
 
         if self.queue_dirty {
             self.queue_dirty = false;
-            SavedQueue {
+            let sq = SavedQueue {
                 current: self.current_track.clone(),
                 queue: self.queue.clone(),
-            }
-            .save();
+            };
+            self.rt.spawn_blocking(move || sq.save());
+        }
+
+        if self.active_view == ViewId::Settings
+            && self.last_cache_stat_poll.elapsed() >= Duration::from_secs(3)
+        {
+            self.last_cache_stat_poll = Instant::now();
+            self.cached_audio_stats = self.audio_cache.cache_size_bytes();
         }
 
         if self.theme_dirty {
