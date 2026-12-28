@@ -43,6 +43,8 @@ pub enum Icon {
     ArrowDown,
     Refresh,
     Help,
+    Expand,
+    Collapse,
 }
 
 pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -324,7 +326,282 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_stroke(c, r * 0.84, st);
             painter.text(c, Align2::CENTER_CENTER, "?", FontId::proportional(r * 1.25), color);
         }
+        Icon::Expand => {
+            painter.line_segment([pos2(c.x + r * 0.15, c.y - r * 0.72), pos2(c.x + r * 0.72, c.y - r * 0.72)], st);
+            painter.line_segment([pos2(c.x + r * 0.72, c.y - r * 0.72), pos2(c.x + r * 0.72, c.y - r * 0.15)], st);
+            painter.line_segment([pos2(c.x + r * 0.72, c.y - r * 0.72), pos2(c.x + r * 0.1, c.y - r * 0.1)], st);
+            painter.line_segment([pos2(c.x - r * 0.15, c.y + r * 0.72), pos2(c.x - r * 0.72, c.y + r * 0.72)], st);
+            painter.line_segment([pos2(c.x - r * 0.72, c.y + r * 0.72), pos2(c.x - r * 0.72, c.y + r * 0.15)], st);
+            painter.line_segment([pos2(c.x - r * 0.72, c.y + r * 0.72), pos2(c.x - r * 0.1, c.y + r * 0.1)], st);
+        }
+        Icon::Collapse => {
+            painter.line_segment([pos2(c.x - r * 0.72, c.y - r * 0.25), pos2(c.x, c.y + r * 0.42)], st);
+            painter.line_segment([pos2(c.x, c.y + r * 0.42), pos2(c.x + r * 0.72, c.y - r * 0.25)], st);
+        }
     }
+}
+
+/// Draws BitChord's frosted Liquid Glass pill surface with soft drop shadow
+/// and subtle 1px inner light stroke.
+pub fn paint_glass_pill(painter: &Painter, rect: Rect, rounding: u8, theme: &ThemeColors) {
+    let is_light = theme.mode == "light";
+    // Multi-step soft drop shadow
+    for (expand, alpha) in [(10.0, 18u8), (5.0, 26), (2.0, 34)] {
+        painter.rect_filled(
+            rect.expand(expand).translate(vec2(0.0, 4.0)),
+            CornerRadius::same(rounding.saturating_add(expand as u8)),
+            Color32::from_rgba_unmultiplied(0, 0, 0, if is_light { alpha / 2 } else { alpha }),
+        );
+    }
+    let fill = if is_light {
+        c32a(theme.panel, 232)
+    } else {
+        c32a(theme.panel, 236)
+    };
+    painter.rect_filled(rect, CornerRadius::same(rounding), fill);
+    let inner_stroke = if is_light {
+        Color32::from_rgba_unmultiplied(0, 0, 0, 24)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 42)
+    };
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(rounding),
+        Stroke::new(1.0, inner_stroke),
+        StrokeKind::Inside,
+    );
+}
+
+/// Procedural multi-blob blurred ambient mesh backdrop derived from album art colors
+/// (mirrors BitChord's `MeshBackdrop.tsx` in pure egui vector painting).
+pub fn paint_mesh_backdrop(
+    painter: &Painter,
+    rect: Rect,
+    palette: [(u8, u8, u8); 4],
+    time_sec: f64,
+) {
+    painter.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgb(12, 12, 14));
+    let t = (time_sec * 0.16) as f32;
+    let max_d = rect.width().max(rect.height());
+    let centers = [
+        pos2(
+            rect.left() + rect.width() * (0.24 + 0.08 * t.sin()),
+            rect.top() + rect.height() * (0.28 + 0.07 * (t * 0.8).cos()),
+        ),
+        pos2(
+            rect.left() + rect.width() * (0.78 + 0.07 * (t * 1.1).cos()),
+            rect.top() + rect.height() * (0.26 + 0.08 * (t * 0.7).sin()),
+        ),
+        pos2(
+            rect.left() + rect.width() * (0.30 + 0.08 * (t * 0.9).cos()),
+            rect.top() + rect.height() * (0.78 + 0.06 * (t * 1.2).sin()),
+        ),
+        pos2(
+            rect.left() + rect.width() * (0.74 + 0.07 * (t * 0.75).sin()),
+            rect.top() + rect.height() * (0.76 + 0.07 * (t * 1.05).cos()),
+        ),
+    ];
+    for (center, rgb) in centers.into_iter().zip(palette) {
+        // Layered translucent concentric discs approximate a smooth Gaussian radial glow
+        for step in (1..=10).rev() {
+            let frac = step as f32 / 10.0;
+            let rad = max_d * 0.56 * frac;
+            let alpha = ((1.0 - frac * 0.72) * 34.0) as u8;
+            painter.circle_filled(
+                center,
+                rad,
+                Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, alpha),
+            );
+        }
+    }
+    // Subtle dark vignette for crisp white typography contrast
+    painter.rect_filled(
+        rect,
+        CornerRadius::ZERO,
+        Color32::from_rgba_unmultiplied(8, 8, 10, 72),
+    );
+}
+
+/// Razor-thin BitChord LCD seek line (2px resting, 4px hovered/dragged) along the bottom
+/// edge of the pill LCD, revealing elapsed/remaining times cleanly on hover/drag.
+pub fn draw_lcd_scrubber(
+    ui: &mut Ui,
+    rect: Rect,
+    pos: f64,
+    duration: f64,
+    is_buffering: bool,
+    dragging_frac: &mut Option<f64>,
+    theme: &ThemeColors,
+    time_sec: f64,
+) -> (Option<f64>, bool) {
+    let mut seek_to = None;
+    let hit = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 14.0), rect.max);
+    let resp = ui.allocate_rect(hit, Sense::click_and_drag());
+    let active = resp.hovered() || resp.dragged();
+
+    let cy = rect.bottom() - 4.0;
+    let h = if active { 4.0 } else { 2.0 };
+    let track = Rect::from_min_max(pos2(rect.left(), cy - h * 0.5), pos2(rect.right(), cy + h * 0.5));
+    let p = ui.painter();
+    p.rect_filled(track, CornerRadius::same(2), c32a(theme.foreground, 46));
+
+    let frac = if duration > 0.5 {
+        dragging_frac.unwrap_or_else(|| (pos / duration).clamp(0.0, 1.0)) as f32
+    } else {
+        0.0
+    };
+    if is_buffering {
+        let phase = (time_sec * 1.4).fract() as f32;
+        let x0 = track.left() + phase * track.width() * 0.7;
+        let x1 = (x0 + track.width() * 0.3).min(track.right());
+        p.rect_filled(
+            Rect::from_min_max(pos2(x0, track.top()), pos2(x1, track.bottom())),
+            CornerRadius::same(2),
+            c32a(theme.foreground, 120),
+        );
+    } else if frac > 0.002 {
+        p.rect_filled(
+            Rect::from_min_max(track.min, pos2(track.left() + track.width() * frac, track.max.y)),
+            CornerRadius::same(2),
+            c32(if active { theme.foreground } else { theme.subtext }),
+        );
+    }
+
+    if resp.dragged() && duration > 0.5 {
+        if let Some(pt) = resp.interact_pointer_pos() {
+            *dragging_frac = Some(((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64);
+        }
+    }
+    if active && duration > 0.5 {
+        let show_pos = dragging_frac.map(|f| f * duration).unwrap_or(pos);
+        let rem = (duration - show_pos).max(0.0);
+        p.text(
+            pos2(track.left(), track.top() - 4.0),
+            Align2::LEFT_BOTTOM,
+            format_seconds(show_pos),
+            FontId::monospace(9.5),
+            c32(theme.foreground),
+        );
+        p.text(
+            pos2(track.right(), track.top() - 4.0),
+            Align2::RIGHT_BOTTOM,
+            format!("-{}", format_seconds(rem)),
+            FontId::monospace(9.5),
+            c32(theme.foreground),
+        );
+    }
+
+    if resp.drag_stopped() && duration > 0.5 {
+        if let Some(f) = dragging_frac.take() {
+            seek_to = Some(f * duration);
+        }
+    } else if resp.clicked() && duration > 0.5 {
+        if let Some(pt) = resp.interact_pointer_pos() {
+            let f = ((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+            *dragging_frac = None;
+            seek_to = Some(f * duration);
+        }
+    } else if !resp.dragged() {
+        *dragging_frac = None;
+    }
+
+    (seek_to, active)
+}
+
+/// BitChord Full-Screen Player scrubber with centered Quality Badge between elapsed & remaining.
+pub fn draw_fullscreen_scrubber(
+    ui: &mut Ui,
+    pos: f64,
+    duration: f64,
+    is_buffering: bool,
+    quality_badge: &str,
+    dragging_frac: &mut Option<f64>,
+    theme: &ThemeColors,
+    time_sec: f64,
+) -> Option<f64> {
+    let mut seek_to = None;
+    let width = ui.available_width().max(120.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click_and_drag());
+    let active = resp.hovered() || resp.dragged();
+    let cy = rect.center().y;
+    let h = if active { 7.0 } else { 4.0 };
+    let track = Rect::from_min_max(pos2(rect.left(), cy - h * 0.5), pos2(rect.right(), cy + h * 0.5));
+    let p = ui.painter();
+    p.rect_filled(track, CornerRadius::same(4), Color32::from_rgba_unmultiplied(255, 255, 255, 48));
+
+    let frac = if duration > 0.5 {
+        dragging_frac.unwrap_or_else(|| (pos / duration).clamp(0.0, 1.0)) as f32
+    } else {
+        0.0
+    };
+    if is_buffering {
+        let phase = (time_sec * 1.4).fract() as f32;
+        let x0 = track.left() + phase * track.width() * 0.7;
+        let x1 = (x0 + track.width() * 0.3).min(track.right());
+        p.rect_filled(
+            Rect::from_min_max(pos2(x0, track.top()), pos2(x1, track.bottom())),
+            CornerRadius::same(4),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 130),
+        );
+    } else if frac > 0.002 {
+        p.rect_filled(
+            Rect::from_min_max(track.min, pos2(track.left() + track.width() * frac, track.max.y)),
+            CornerRadius::same(4),
+            Color32::from_rgba_unmultiplied(255, 255, 255, if active { 245 } else { 180 }),
+        );
+    }
+
+    if resp.dragged() && duration > 0.5 {
+        if let Some(pt) = resp.interact_pointer_pos() {
+            *dragging_frac = Some(((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64);
+        }
+    }
+    if resp.drag_stopped() && duration > 0.5 {
+        if let Some(f) = dragging_frac.take() {
+            seek_to = Some(f * duration);
+        }
+    } else if resp.clicked() && duration > 0.5 {
+        if let Some(pt) = resp.interact_pointer_pos() {
+            let f = ((pt.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+            *dragging_frac = None;
+            seek_to = Some(f * duration);
+        }
+    } else if !resp.dragged() {
+        *dragging_frac = None;
+    }
+
+    let show_pos = dragging_frac.map(|f| f * duration).unwrap_or(pos);
+    let rem = (duration - show_pos).max(0.0);
+    let (row_r, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
+    let rp = ui.painter();
+    rp.text(
+        pos2(row_r.left(), row_r.center().y),
+        Align2::LEFT_CENTER,
+        format_seconds(show_pos),
+        FontId::monospace(10.5),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 145),
+    );
+    if !quality_badge.is_empty() {
+        let _ = theme;
+        let q_text = truncate_to_width(quality_badge, 26.0);
+        let q_rect = Rect::from_center_size(row_r.center(), vec2((q_text.len() as f32 * 6.2 + 14.0).min(width * 0.55), 16.0));
+        rp.rect_filled(q_rect, CornerRadius::same(4), Color32::from_rgba_unmultiplied(255, 255, 255, 26));
+        rp.text(
+            q_rect.center(),
+            Align2::CENTER_CENTER,
+            q_text,
+            FontId::monospace(9.0),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 200),
+        );
+    }
+    rp.text(
+        pos2(row_r.right(), row_r.center().y),
+        Align2::RIGHT_CENTER,
+        format!("-{}", format_seconds(rem)),
+        FontId::monospace(10.5),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 145),
+    );
+    seek_to
 }
 
 pub fn icon_button(

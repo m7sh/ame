@@ -91,6 +91,8 @@ pub struct AmeApp {
     pub modal: ModalMode,
     pub show_sidebar: bool,
     pub show_right_panel: bool,
+    pub full_screen_player: bool,
+    pub fullscreen_tab: usize,
     pub settings: AppSettings,
     pub toast: Option<(String, Instant)>,
 
@@ -307,6 +309,8 @@ impl AmeApp {
             back_stack: Vec::new(),
             forward_stack: Vec::new(),
             modal: ModalMode::None,
+            full_screen_player: false,
+            fullscreen_tab: 0,
             toast: None,
             home_tab: 0,
             explore_tab: 0,
@@ -798,11 +802,21 @@ impl AmeApp {
             if i.modifiers.ctrl && i.key_pressed(egui::Key::B) {
                 toggle_sidebar = true;
             }
-            if i.key_pressed(egui::Key::Escape) && self.modal != ModalMode::None {
-                close_modal = true;
+            if i.key_pressed(egui::Key::Escape) {
+                if self.modal != ModalMode::None {
+                    close_modal = true;
+                } else if self.full_screen_player {
+                    self.full_screen_player = false;
+                }
             }
             if self.search_has_focus {
                 return;
+            }
+            if i.key_pressed(egui::Key::Q) {
+                self.toggle_right_panel();
+            }
+            if i.key_pressed(egui::Key::F) && !i.modifiers.ctrl {
+                self.full_screen_player = !self.full_screen_player;
             }
             if i.key_pressed(egui::Key::Space) {
                 toggle_play = true;
@@ -1476,11 +1490,12 @@ impl eframe::App for AmeApp {
         } else if self.toast.is_some()
             || self.sleep_deadline.is_some()
             || self.is_any_loading()
+            || self.full_screen_player
             || self.spectrum_bands.iter().any(|&v| v > 0.01)
             || self.left_db > -59.0
             || self.right_db > -59.0
         {
-            ctx.request_repaint_after(Duration::from_millis(50));
+            ctx.request_repaint_after(Duration::from_millis(if self.full_screen_player { 33 } else { 50 }));
         }
 
         if let Some((_, ts)) = &self.toast {
@@ -1536,8 +1551,13 @@ impl eframe::App for AmeApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        // Order matters in egui: Bottom / Left / Right / Top / CentralPanel
-        views::draw_player_bar(self, ui);
+        if self.full_screen_player {
+            views::draw_fullscreen_player(self, ui, &ctx);
+            views::draw_modals(self, &ctx);
+            views::draw_toast(self, &ctx);
+            return;
+        }
+        // BitChord-PC shell layering: Sidebar -> SidePanel (optional) -> TopBar -> Central canvas -> Floating Glass Pill
         if self.show_sidebar {
             views::draw_sidebar(self, ui);
         }
@@ -1546,6 +1566,7 @@ impl eframe::App for AmeApp {
         }
         views::draw_top_bar(self, ui);
         views::draw_main_content(self, ui);
+        views::draw_floating_player_pill(self, &ctx);
         views::draw_modals(self, &ctx);
         views::draw_toast(self, &ctx);
     }

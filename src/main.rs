@@ -108,7 +108,9 @@ mod tests {
     use crate::models::{LoopMode, Track, format_seconds, parse_duration_str};
     use crate::player::RustPlayer;
     use crate::stream_resolver::StreamResolver;
-    use crate::theme::{beatline_theme, oxide_theme, walzer_theme};
+    use crate::theme::{
+        beatline_theme, bitchord_dark_theme, bitchord_light_theme, oxide_theme, walzer_theme,
+    };
 
     fn sample_track(id: &str, title: &str) -> Track {
         Track {
@@ -132,6 +134,8 @@ mod tests {
         assert_eq!(LoopMode::StopAfterOne.next(), LoopMode::Off);
         assert_eq!(next_eq_preset_id("flat"), "acoustic");
         assert!(compute_preamp_db(&get_eq_preset("bass_boost").gains_db) < 0.0);
+        assert_eq!(bitchord_dark_theme().name, "BitChord Dark");
+        assert_eq!(bitchord_light_theme().name, "BitChord Light");
         assert_eq!(beatline_theme().name, "Beatline");
         assert_eq!(oxide_theme().name, "Oxide 26");
         assert_eq!(walzer_theme().name, "Walzer");
