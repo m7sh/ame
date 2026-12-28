@@ -1,238 +1,98 @@
 # ame
 
-> A minimal, keyboard-driven YouTube Music player for the terminal.
-> Runs entirely in **guest mode** — no login, cookies or API keys.
+> A fast, pure-Rust desktop YouTube Music player with an in-process audio engine, DSP equalizer, MPRIS2 media controls, and live Omarchy theme syncing.
+> Runs entirely in **guest mode** — no login, cookies, or API keys required.
 
-`ame` (雨, "rain") is a blazing-fast (~3 ms startup) **Rust** terminal music player built with `ratatui`, `tokio`, an **in-process audio playback & DSP engine** (`cpal` + `symphonia` + `libopus` + `realfft` — no `mpv` or `cava` required), direct InnerTube discovery & stream resolution with 1 MiB byte-range probing, and a bounded on-disk LRU audio cache. The interface combines an **Oxide 26 (CBRPNKD)** analog-industrial console with **Walzer Studio** animations (`Tape Deck`, `Signal Ridgeline`, `Beat Arrangement`) and live Omarchy theme syncing.
+`ame` (雨, "rain") v4.0 is built **100% in Rust** using `egui`/`eframe` (Wayland/X11, Glow GPU renderer), `tokio`, an in-process audio & DSP pipeline (`cpal` + `symphonia` + `libopus` + `realfft`), direct InnerTube discovery & stream resolution with request coalescing and 1 MiB byte-range probing, a bounded 512 MiB true-LRU disk cache, persistent Discord Rich Presence IPC, ListenBrainz scrobbling, and native MPRIS2 D-Bus controls (`zbus`).
 
-> **Disclaimer:** `ame` does **not** host, mirror, or distribute any audio, artwork, or lyrics. It runs purely locally on your device as an unauthenticated client/scraper fetching publicly available internet sources (`YouTube Music`, `yt-dlp`, `LRCLIB`) in a clean, respectful way with bounded local caching.
-
----
-
-## Design
-
-- **Terminal-native chrome** — no emoji, no boxes-within-boxes. Unicode
-  rules, block glyphs and reverse-style selection only.
-- **Sidebar & tabbed layout** — collapsible left navigation rail (`b` on terminals `>= 94` cols) paired with a slim top bar: **Home** (`h`/`t`: *for you*, *recently played*, *quick picks*, *charts & mixes*), **Explore** (`e`: *new releases*, *trending*, *moods & genres*), **Radio** (`r`), **Search** (`s`), **Library** (`F`: *liked songs*, *recently played*, *artists*), **Queue** (`q`), **Window** (`w`), **Stats** (`Y`), and **Settings** (`,`).
-- **Two-line player** — now-playing with time and playback status, then a
-  full-width clickable seek bar. No key-hint bar; press `?` when you need the
-  cheatsheet.
-- **Help on demand** — press `?` for the keybinding overlay.
-- **Live Omarchy theme sync** — colors are injected as native Textual theme
-  variables, so switching your desktop theme restyles the app instantly with
-  no flicker and no file rewrites.
-- **Terminal transparency** — the app paints no background of its own; every
-  panel resolves to `ansi_default`, so your terminal's opacity/blur shows
-  through and the UI blends into the terminal background.
-- **Sleek graphic equalizer** — when `cava` is installed, an unobtrusive
-  1-row symmetrical block equalizer (`▁▂▃▄▅▆▇█`) animates cleanly above the
-  bottom player bar alongside a live EQ indicator on active playback (`v`
-  toggles it on/off, omitted automatically if `cava` is absent).
-
-The chrome takes its cues from [cliamp](https://github.com/bjarneo/cliamp):
-a letterspaced wordmark, bracketed chips and `▸─ section ──` dividers.
+> **Disclaimer:** `ame` does **not** host, mirror, or distribute any audio or artwork. It operates purely locally as an unauthenticated client fetching publicly available internet sources on demand.
 
 ---
 
 ## Features
 
-- Zero authentication / guest mode (`YTMusic()` with no credentials).
-- **Personalized recommendation & category queue engine** (`recommendations.py`): skip-aware completion weighting + recency + play-count + favourites taste scoring, language/style category inference so playing any song automatically queues matching-category tracks, audio/video recording deduplication, per-artist diversity caps, and similar-artist discovery.
-- **Explore** (`e`) with live new releases (full album drill-down), trending tracks, and moods & genres playlists.
-- Persistent **Library** (`F`) & **Settings** (`,`) — starred songs, local recently played history (`~/.local/share/ame/recent.json`), top artists, and persistent playback preferences (`~/.local/share/ame/settings.json`).
-- Infinite radio plus continuous autoplay when the queue runs dry.
-- Full queue control: append, play-all, play-next (`i`), reorder (`J`/`K`), shuffle, remove and clear.
-- Asynchronous discovery, coalesced stream resolution, 1 MiB pre-playback probing, and mid-playback refusal recovery.
-- **Bounded 512 MiB on-disk LRU audio cache** (`~/.cache/ame/audio`) with chunked prefetching.
-- **Headless `mpv` playback** over JSON IPC with native gapless queue arming, dual-player equal-power crossfade (`x`), loop modes (`l`), playback speed (`C`), **7-band equalizer with 16 presets & headroom preamp** (`E`), **skip silence** (`M`), sleep timer (`Z`), and YouTube `loudnessDb` normalization (`N`).
-- **Maximized Now Playing album window** (`w`/`m`) with Sixel/TGP/Halfcell cover art, split **word/syllable-synced lyrics** open by default (`L` via SimpMusic / BetterLyrics / LyricsPlus / lrc.red / LRCLIB / YouTube Music) with live timing offset (`<`/`>`) and instrumental break markers, interactive Up Next side panel (`O`), dynamic album-art accent tinting (`D`), **Song Info & Credits modal** (`I`), two-row transport controls, and NerdStats.
-- **Search & Spotify Playlist Import** (`/` / `s`) — search songs, albums, artists & playlists with album/artist drill-down (`g`/`G`), or paste a public Spotify playlist URL/URI to import and match tracks directly on YouTube Music.
-- **Local-only Replay & listening stats** (`Y`) with hourly activity bars, plus MPRIS2 (`playerctl`/Waybar), Discord Rich Presence, and optional **ListenBrainz scrobbling**.
-- Real-time spectrum visualizer via `cava` (optional).
+- **Native pure-Rust desktop GUI** — crisp vector UI with smooth animations, rounded HD cover art, dynamic album-art accent tinting, and collapsible left navigation / right Now Playing panels.
+- **Live theme syncing** — supports **Omarchy** (auto-reloads `colors.toml` live), **Beatline**, **Oxide 26**, and **Walzer**.
+- **Full-featured playback & queue engine** — dual-deck equal-power crossfade with loudness-matched gain, gapless next-track pre-resolution, `Off` / `Loop All` / `Loop One` / `Stop After One` modes, Shuffle/Unshuffle (preserving original order), Play Next, queue reordering, persistent queue restore across restarts, one-shot stream retry, and a 3-error circuit breaker.
+- **In-process DSP & studio equalizer** — interactive 7-band RBJ biquad EQ faders with custom curve & 16 presets, auto-headroom preamp, loudness normalization, skip silence, playback speed (`0.75x`–`2.0x`), soft-saturated limiter, live 32-band FFT spectrum visualizer with peak hold, and stereo L/R VU meters.
+- **Discovery & library** — Home (`For You`, `Recent`, `Trending`, `Mixes & Charts`), Explore (`New Releases`, `Trending`, `Moods & Genres`), Search (songs, albums, artists, playlists + public Spotify playlist URL import), endless Radio, Library (`Liked Songs`, `Recently Played`, `Top Artists`), and Replay stats with 24-hour activity chart.
+- **System integrations** — native MPRIS2 (`playerctl`, Waybar, Hyprland media keys), persistent Discord Rich Presence IPC, and optional ListenBrainz scrobbling.
+- **Zero Python / mpv / cava required** — only system `libopus` (and optional `yt-dlp` fallback).
 
 ---
 
-## Keyboard
+## Keyboard Shortcuts
 
 | Key | Action |
 | --- | --- |
-| `space` | play / pause |
-| `n` / `p` | next / previous track |
-| `←` / `→` | seek −5s / +5s |
-| `+` / `-` | volume up / down |
-| `l` | cycle loop mode (`off` / `loop one` / `stop after one`) |
-| `x` | cycle crossfade (`off` / `3s` / `6s`) |
-| `N` | toggle loudness normalization |
-| `C` | cycle playback speed (`1×` / `1.25×` / `1.5×` / `2×` / `0.75×`) |
-| `E` | cycle 7-band equalizer preset (16 presets) |
-| `M` | toggle skip silence |
-| `Z` | cycle sleep timer (`off` / `15m` / `30m` / `45m` / `60m`) |
-| `<` / `>` | adjust per-track lyrics timing offset (`−0.25s` / `+0.25s`) |
-| `j` / `k` | move down / up |
-| `J` / `K` | reorder queue item down / up |
-| `[` / `]` | switch sub-tab |
-| `enter` | play highlighted item, open album / artist / mood, or toggle setting |
-| `a` / `i` | append highlighted track or insert as Play Next |
-| `A` | queue every track in the current view |
-| `P` | play every track in the current view |
-| `R` | start a song radio from the highlighted track |
-| `g` / `G` | open artist / album page for highlighted or playing track |
-| `I` | open Song Info & Credits modal |
-| `f` | add / remove the highlighted (or playing) track from favourites |
-| `F` | open Library (liked songs, recently played, top artists) |
-| `d` | remove the highlighted track from the queue or favourites |
-| `S` / `c` | shuffle / clear the queue |
-| `/` | focus search |
-| `h` / `t` / `e` / `r` / `s` / `F` / `q` / `w` / `Y` / `,` | jump to Home / Explore / Radio / Search / Library / Queue / Window / Stats / Settings |
-| `b` | toggle navigation sidebar |
-| `w` / `m` | maximize / minimize the Now Playing album window |
-| `L` / `O` | toggle synced lyrics / Up Next split panel in Now Playing |
-| `D` | toggle dynamic album-art accent tinting |
-| `u` | refresh recommendations with fresh picks |
-| `U` | check for available updates |
-| `v` | show / hide the spectrum visualizer |
-| `esc` | back or close overlay |
-| `T` | re-sync the Omarchy theme |
-| `?` | toggle the keybinding overlay |
-| `Q` | quit (stops audio and cleans up sockets) |
+| `Space` | Play / Pause |
+| `N` / `P` | Next / Previous track |
+| `Left` / `Right` | Seek -5s / +5s |
+| `+` / `-` | Volume up / down |
+| `M` | Mute / Unmute |
+| `S` | Toggle shuffle / unshuffle |
+| `L` | Cycle loop mode (`Off` / `All` / `One` / `Stop 1`) |
+| `X` | Cycle crossfade (`Off` / `3s` / `6s`) |
+| `E` | Cycle EQ preset |
+| `T` | Cycle theme |
+| `Ctrl+K` or `/` | Focus search bar |
+| `Ctrl+B` | Toggle sidebar |
+| `?` | Keyboard shortcuts modal |
+| `Esc` | Close modal |
 
 ---
 
-## Installation
-
-Requires `mpv` and `yt-dlp` on your `PATH`:
-
-```bash
-sudo pacman -S mpv yt-dlp     # Arch / Omarchy
-sudo apt install mpv yt-dlp   # Debian / Ubuntu
-```
-
-`cava` is optional and only used for the spectrum visualizer:
-
-```bash
-sudo pacman -S cava           # Arch / Omarchy
-sudo apt install cava         # Debian / Ubuntu
-```
-
-Then install the Python dependencies and run:
+## Build & Run
 
 ```bash
 git clone https://github.com/m7sh/ame.git
 cd ame
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt
+cargo build --release
 ./ame
 ```
 
-`ame` is a small launcher that uses `.venv` when present and falls
-back to the system `python3`. Symlink it into `~/.local/bin` to run it from
-anywhere:
+Install the desktop entry & icon for app launchers:
 
 ```bash
+cp assets/ame.svg ~/.local/share/icons/hicolor/scalable/apps/ame.svg
+cp assets/ame.desktop ~/.local/share/applications/ame.desktop
 ln -sf "$PWD/ame" ~/.local/bin/ame
 ```
 
 ---
 
-## Updating
-
-To update `ame` to the latest version at any time, run:
-
-```bash
-ame --update
-```
-
-Or from inside the cloned repository:
-
-```bash
-./update.sh
-```
-
-This will:
-- Fetch and fast-forward the latest commits from GitHub
-- Automatically install or update dependencies in `.venv` if `requirements.txt` changed
-- Safely stash and restore any local modifications
-
-You can also check if updates are available without applying them:
-
-```bash
-ame --update --check
-```
-
----
-
-## Uninstallation
-
-To remove `ame` from your system, run the uninstaller directly:
-
-```bash
-ame --uninstall
-```
-
-Or run the script from the cloned repository:
-
-```bash
-./uninstall.sh
-```
-
-By default, the uninstaller prompts whether to retain your saved favourites and history (`~/.local/share/ame`), and whether to remove the repository directory.
-
-### Non-interactive flags
-
-```bash
-ame --uninstall --purge        # Delete binary symlinks, configs, and all user data
-ame --uninstall --keep-data    # Remove binary symlinks but retain favourites and history
-ame --uninstall --dry-run      # Preview which files and directories would be removed
-ame --uninstall -y             # Proceed without confirmation prompts
-```
-
----
-
-## Project layout
+## Project Layout
 
 ```
 ame/
-├── Cargo.toml / build.rs   # Rust 2024 crate + libopus linking & LTO release config
+├── Cargo.toml / build.rs     # Pure-Rust 2024 crate + libopus link & LTO release config
+├── assets/
+│   ├── ame.svg               # Application icon
+│   └── ame.desktop           # Freedesktop / launcher entry
 ├── src/
-│   ├── main.rs             # CLI flags (--help, --version, --update, --uninstall) & tests
-│   ├── app.rs              # Async Tokio event loop, key/mouse handlers & background loaders
-│   ├── audio_engine.rs     # In-process cpal + symphonia + libopus + realfft DSP/playback engine
-│   ├── player.rs           # RustPlayer dual-deck crossfade, gapless queue & audio controls
-│   ├── stream_resolver.py/rs # InnerTube client walk, 1 MiB probing & yt-dlp failsafe
-│   ├── audio_cache.rs      # Bounded 512 MiB LRU disk cache with 2 MiB chunked downloads
-│   ├── equalizer.rs        # 7-band RBJ biquad presets & headroom preamp
-│   ├── lyrics.rs           # Multi-provider word/line-synced lyrics (SimpMusic, BetterLyrics, LyricsPlus, LRCLIB, YTM)
-│   ├── ytmusic.rs          # Async guest-mode WEB_REMIX InnerTube discovery & Spotify playlist import
-│   ├── theme.rs            # Oxide 26, Walzer Studio, Omarchy sync & cover-art tinting
-│   ├── storage.rs          # JSON stores (settings, favourites, history, stats, offsets, home cache)
-│   ├── spectrum.rs         # Artwork fetch & high-res upgrade cache
-│   ├── integrations.rs     # Discord Rich Presence & ListenBrainz scrobbling
-│   └── ui/
-│       ├── mod.rs          # View IDs, click targets & UI state
-│       ├── walzer.rs       # BrailleCanvas reels, ridgeline FFT waveforms, beat arrangement & halfblock art
-│       └── render.rs       # TopBar, Sidebar, PlayerBar, Audio Dossier & overhauled studio views
-├── ame                     # Launcher script (runs compiled target/release/ame, fallback Python app.py)
-├── update.sh               # Self-updater script (git pull + release rebuild)
-└── uninstall.sh            # Uninstaller script
+│   ├── main.rs               # Entrypoint, CLI flags, eframe window & unit tests
+│   ├── gui/
+│   │   ├── mod.rs            # AmeApp state, Tokio bridge, shortcuts, MPRIS/Discord sync
+│   │   ├── views.rs          # Sidebar, top bar, all views, Now Playing rail, dock & modals
+│   │   └── widgets.rs        # Vector icons, HD artwork, spectrum, VU meters, seek/volume, track rows
+│   ├── audio_engine.rs       # In-process cpal + symphonia + libopus + realfft DSP/playback engine
+│   ├── player.rs             # Dual-deck crossfade, LoopAll, Shuffle/Unshuffle, retries & queue logic
+│   ├── stream_resolver.rs    # Coalesced InnerTube resolver, 1 MiB probe & yt-dlp failsafe
+│   ├── audio_cache.rs        # Bounded 512 MiB true-LRU disk cache with retries
+│   ├── artwork.rs            # In-memory LRU + disk artwork cache
+│   ├── equalizer.rs          # 7-band RBJ biquad presets & headroom preamp
+│   ├── ytmusic.rs            # Async guest-mode WEB_REMIX discovery & Spotify playlist import
+│   ├── mpris.rs              # Native MPRIS2 D-Bus bridge (zbus)
+│   ├── integrations.rs       # Persistent Discord Rich Presence IPC & ListenBrainz scrobbling
+│   ├── storage.rs            # Atomic JSON stores (settings, queue, favourites, recent, stats, cache)
+│   ├── theme.rs              # Omarchy live sync, Beatline, Oxide 26, Walzer & dynamic art tinting
+│   └── models.rs             # Shared data types & formatting helpers
+├── ame                       # Launcher wrapper
+├── update.sh                 # Self-updater (git pull + release rebuild)
+└── uninstall.sh              # Uninstaller script
 ```
 
 ---
-
-## How theme sync works
-
-At startup `theme.py` reads
-`~/.local/state/omarchy/current/theme/colors.toml`, normalizes the palette
-and registers it as a Textual `Theme` with custom variables (`$ame-accent`,
-`$ame-muted`, …). `styles.tcss` only ever refers to those variables. When the
-file changes, the app registers a fresh theme and reassigns it — Textual
-re-applies every variable live, so nothing on disk is touched and the
-interface never re-parses a stylesheet mid-session.
-
-## Content & Source Notice
-
-- **No media hosting**: `ame` operates with zero backend servers and never hosts, stores centrally, or redistributes copyrighted audio, images, or lyrics.
-- **Public internet scraping**: Discovery, streams, cover artwork, and lyrics are fetched directly on demand from publicly accessible internet endpoints (`ytmusicapi` / YouTube Music InnerTube, `yt-dlp`, and `LRCLIB`) with polite client headers and bounded on-disk caching (`~/.cache/ame`).
-- All tracks, metadata, cover art, and lyrics remain the property of their respective copyright holders.
 
 ## License
 

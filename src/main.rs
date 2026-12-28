@@ -1,26 +1,25 @@
-mod app;
+mod artwork;
 mod audio_cache;
 mod audio_engine;
 mod equalizer;
+mod gui;
 mod integrations;
 mod models;
+mod mpris;
 mod player;
-mod spectrum;
 mod storage;
 mod stream_resolver;
 mod theme;
-mod ui;
 mod ytmusic;
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(first) = args.first() {
         match first.as_str() {
             "--help" | "-h" => {
                 println!(
-                    "ame {} — fast Rust YouTube Music TUI player (CBRPNKD Oxide & Walzer Studio)\n\n\
-                     Usage:\n  ame                  Launch player\n  ame --version        Show version\n  ame --help, -h       Show help",
+                    "ame {} — pure-Rust desktop YouTube Music player\n\n\
+                     Usage:\n  ame                  Launch desktop app\n  ame --version        Show version\n  ame --help, -h       Show help",
                     env!("CARGO_PKG_VERSION")
                 );
                 return Ok(());
@@ -30,25 +29,39 @@ async fn main() -> anyhow::Result<()> {
                 return Ok(());
             }
             "--update" | "update" => {
-                let exe_dir = std::env::current_exe()
-                    .ok()
-                    .and_then(|p| p.parent().and_then(|d| d.parent()).and_then(|d| d.parent()).map(|d| d.to_path_buf()));
+                let exe_dir = std::env::current_exe().ok().and_then(|p| {
+                    p.parent()
+                        .and_then(|d| d.parent())
+                        .and_then(|d| d.parent())
+                        .map(|d| d.to_path_buf())
+                });
                 if let Some(dir) = exe_dir {
                     let sh = dir.join("update.sh");
                     if sh.exists() {
-                        let status = std::process::Command::new("bash").arg(sh).args(&args[1..]).status()?;
+                        let status = std::process::Command::new("bash")
+                            .arg(sh)
+                            .args(&args[1..])
+                            .status()
+                            .expect("failed to execute update.sh");
                         std::process::exit(status.code().unwrap_or(0));
                     }
                 }
             }
             "--uninstall" | "uninstall" => {
-                let exe_dir = std::env::current_exe()
-                    .ok()
-                    .and_then(|p| p.parent().and_then(|d| d.parent()).and_then(|d| d.parent()).map(|d| d.to_path_buf()));
+                let exe_dir = std::env::current_exe().ok().and_then(|p| {
+                    p.parent()
+                        .and_then(|d| d.parent())
+                        .and_then(|d| d.parent())
+                        .map(|d| d.to_path_buf())
+                });
                 if let Some(dir) = exe_dir {
                     let sh = dir.join("uninstall.sh");
                     if sh.exists() {
-                        let status = std::process::Command::new("bash").arg(sh).args(&args[1..]).status()?;
+                        let status = std::process::Command::new("bash")
+                            .arg(sh)
+                            .args(&args[1..])
+                            .status()
+                            .expect("failed to execute uninstall.sh");
                         std::process::exit(status.code().unwrap_or(0));
                     }
                 }
@@ -57,240 +70,144 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    app::run_app().await
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(4)
+        .build()
+        .expect("Failed to start Tokio runtime");
+    let rt_handle = rt.handle().clone();
+
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("ame")
+        .with_app_id("ame")
+        .with_inner_size([1320.0, 820.0])
+        .with_min_inner_size([860.0, 560.0]);
+
+    let options = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+
+    let res = eframe::run_native(
+        "ame",
+        options,
+        Box::new(move |cc| Ok(Box::new(gui::AmeApp::new(cc, rt_handle)))),
+    );
+    drop(rt);
+    res
 }
 
 #[cfg(test)]
 mod tests {
-    use ratatui::Terminal;
-    use ratatui::backend::TestBackend;
-
-    use crate::audio_engine::{EqFilterChain, FFT_SIZE, OpusSafeDecoder, SPECTRUM_BANDS, SpectrumAnalyzer};
-    use crate::equalizer::{compute_preamp_db, get_eq_preset, next_eq_preset_id};
-    use crate::models::{
-        AppSettings, ArtistStat, LoopMode, SongCredit, SongInfo, StatsSummary, Track, TrackStat,
-        format_seconds, parse_duration_str,
+    use crate::audio_cache::AudioCache;
+    use crate::audio_engine::{
+        EqFilterChain, FFT_SIZE, OpusSafeDecoder, SPECTRUM_BANDS, SpectrumAnalyzer,
     };
-    use crate::theme::{ThemeManager, beatline_theme, oxide_theme, walzer_theme};
-    use crate::ui::render::draw_ui;
-    use crate::ui::walzer::{encode_kitty_tgp, encode_sixel};
-    use crate::ui::{FocusPane, ModalMode, UiAppState, ViewId};
+    use crate::equalizer::{compute_preamp_db, get_eq_preset, next_eq_preset_id};
+    use crate::models::{LoopMode, Track, format_seconds, parse_duration_str};
+    use crate::player::RustPlayer;
+    use crate::stream_resolver::StreamResolver;
+    use crate::theme::{beatline_theme, oxide_theme, walzer_theme};
 
-    #[test]
-    fn test_revamped_player_bar_and_3pane_chrome_renders_cleanly() {
-        let mut st = UiAppState::new(AppSettings::default());
-        st.active_view = ViewId::Search;
-        st.search_query = "synthwave".into();
-        let tr = Track {
-            id: "t1".into(),
-            title: "Resonance".into(),
-            artist: "HOME".into(),
-            album: "Odyssey".into(),
-            duration: "03:32".into(),
-            duration_seconds: 212,
+    fn sample_track(id: &str, title: &str) -> Track {
+        Track {
+            id: id.into(),
+            title: title.into(),
+            artist: "Test Artist".into(),
+            album: "Test Album".into(),
+            duration: "03:00".into(),
+            duration_seconds: 180,
             ..Default::default()
-        };
-        st.search_songs = vec![tr.clone()];
-        st.home_recs = vec![Track {
-            id: "t2".into(),
-            title: "Tech Noir".into(),
-            artist: "Gunship".into(),
-            album: "Gunship".into(),
-            duration: "04:57".into(),
-            duration_seconds: 297,
-            ..Default::default()
-        }];
-        st.current_track = Some(tr);
-        st.is_playing = true;
-        st.pos = 102.0;
-        st.duration = 212.0;
-
-        let backend = TestBackend::new(150, 42);
-        let mut term = Terminal::new(backend).unwrap();
-        let tm = ThemeManager::new("beatline");
-        term.draw(|f| draw_ui(f, &mut st, &tm.current_theme)).unwrap();
-
-        let buf = term.backend().buffer();
-        let text: String = buf
-            .content()
-            .chunks(150)
-            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(text.contains("AME v3.0.0"));
-        assert!(text.contains("Search & Discover"));
-        assert!(text.contains("Your Library"));
-        assert!(text.contains("SEARCH RESULTS: Tracks"));
-        assert!(text.contains("EXPLORE RECOMMENDATIONS"));
-        assert!(text.contains("Now Playing"));
-        assert!(text.contains("VU Meters"));
-        assert!(text.contains("Live Spectrum Visualizer"));
-        assert!(text.contains("STREAMING"));
-        assert!(text.contains("[F1] Home"));
+        }
     }
 
     #[test]
-    fn test_equalizer_and_models_and_themes() {
+    fn test_models_loop_modes_and_themes() {
         assert_eq!(format_seconds(185.0), "03:05");
         assert_eq!(parse_duration_str("04:20"), ("04:20".into(), 260));
-        assert_eq!(LoopMode::Off.next(), LoopMode::LoopOne);
+        assert_eq!(LoopMode::Off.next(), LoopMode::LoopAll);
+        assert_eq!(LoopMode::LoopAll.next(), LoopMode::LoopOne);
+        assert_eq!(LoopMode::LoopOne.next(), LoopMode::StopAfterOne);
+        assert_eq!(LoopMode::StopAfterOne.next(), LoopMode::Off);
         assert_eq!(next_eq_preset_id("flat"), "acoustic");
-        let preset = get_eq_preset("bass_boost");
-        assert!(compute_preamp_db(&preset.gains_db) < 0.0);
-        let mut eq = EqFilterChain::new(48_000.0, "bass_boost");
-        assert!(eq.enabled);
-        let (l, r) = eq.process_stereo(0.25, -0.25);
-        assert!(l.is_finite() && r.is_finite());
-
-        // Verify libopus FFI decoder initializes and handles Opus packet cleanly
-        let mut odec = OpusSafeDecoder::new(48_000, 2).expect("libopus init");
-        assert_eq!(odec.channels, 2);
-        let mut pcm_out = Vec::new();
-        // Minimal valid 1-byte Opus TOC silence frame (0xFC = CELT 20ms stereo silence DTX/comfort)
-        let res = odec.decode_packet(&[0xFC, 0xFF, 0xFE], &mut pcm_out);
-        assert!(res.is_ok());
-        assert!(!pcm_out.is_empty());
-
-        // Verify in-process realfft 32-band spectrum peaks near 440Hz vs DC
-        let mut analyzer = SpectrumAnalyzer::new(48_000);
-        let tone: Vec<f32> = (0..FFT_SIZE)
-            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin() * 0.5)
-            .collect();
-        let bands = analyzer.compute_bands(&tone);
-        assert_eq!(bands.len(), SPECTRUM_BANDS);
-        let peak_band = bands
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
-            .map(|(i, _)| i)
-            .unwrap();
-        assert!(bands[peak_band] > 0.35);
-
+        assert!(compute_preamp_db(&get_eq_preset("bass_boost").gains_db) < 0.0);
         assert_eq!(beatline_theme().name, "Beatline");
         assert_eq!(oxide_theme().name, "Oxide 26");
         assert_eq!(walzer_theme().name, "Walzer");
     }
 
     #[test]
-    fn test_overhauled_views_and_modals_render_cleanly() {
-        let mut st = UiAppState::new(AppSettings::default());
-        let tr = Track {
-            id: "tr-01".into(),
-            title: "Copper Signal".into(),
-            artist: "Klangwerk".into(),
-            album: "Oxide MK-IV".into(),
-            duration: "03:20".into(),
-            duration_seconds: 200,
-            ..Default::default()
-        };
-        st.home_recs = vec![tr.clone()];
-        st.favourites = vec![tr.clone()];
-        st.current_track = Some(tr.clone());
-        st.is_playing = true;
-        st.duration = 200.0;
-        st.stats_summary = StatsSummary {
-            period: "month".into(),
-            total_seconds: 5400.0,
-            total_plays: 42,
-            unique_tracks: 12,
-            unique_artists: 6,
-            top_tracks: vec![TrackStat {
-                track: tr,
-                play_count: 14,
-                listen_seconds: 2800.0,
-            }],
-            top_artists: vec![ArtistStat {
-                name: "Klangwerk".into(),
-                play_count: 20,
-                listen_seconds: 3600.0,
-            }],
-            hourly_seconds: [120.0; 24],
-        };
+    fn test_audio_dsp_opus_and_fft() {
+        let mut eq = EqFilterChain::new(48_000.0, "bass_boost");
+        assert!(eq.enabled);
+        let (l, r) = eq.process_stereo(0.25, -0.25);
+        assert!(l.is_finite() && r.is_finite());
 
-        let tm = ThemeManager::new("beatline");
-        let render_view = |st: &mut UiAppState| -> String {
-            let backend = TestBackend::new(140, 38);
-            let mut term = Terminal::new(backend).unwrap();
-            term.draw(|f| draw_ui(f, st, &tm.current_theme)).unwrap();
-            term.backend()
-                .buffer()
-                .content()
-                .chunks(140)
-                .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
+        eq.update_gains(48_000.0, &[3.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.5]);
+        assert!(eq.enabled);
+        let (l2, r2) = eq.process_stereo(0.1, -0.1);
+        assert!(l2.is_finite() && r2.is_finite());
 
-        st.active_view = ViewId::Home;
-        let home_txt = render_view(&mut st);
-        assert!(home_txt.contains("Copper Signal"));
-        assert!(home_txt.contains("♥"));
+        let mut odec = OpusSafeDecoder::new(48_000, 2).expect("libopus init");
+        let mut pcm_out = Vec::new();
+        assert!(odec.decode_packet(&[0xFC, 0xFF, 0xFE], &mut pcm_out).is_ok());
+        assert!(!pcm_out.is_empty());
 
-        st.active_view = ViewId::Equalizer;
-        let eq_txt = render_view(&mut st);
-        assert!(eq_txt.contains("ACTIVE PRESET"));
-        assert!(eq_txt.contains("60Hz"));
+        let mut analyzer = SpectrumAnalyzer::new(48_000);
+        let tone: Vec<f32> = (0..FFT_SIZE)
+            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin() * 0.5)
+            .collect();
+        let bands = analyzer.compute_bands(&tone);
+        assert_eq!(bands.len(), SPECTRUM_BANDS);
+        assert!(bands.iter().copied().fold(0.0f32, f32::max) > 0.35);
+    }
 
-        st.active_view = ViewId::Stats;
-        let stats_txt = render_view(&mut st);
-        assert!(stats_txt.contains("TOP ARTISTS"));
-        assert!(stats_txt.contains("MONTH"));
+    #[tokio::test]
+    async fn test_queue_shuffle_unshuffle_reorder_and_play_next() {
+        let http = reqwest::Client::new();
+        let cache = AudioCache::new(http.clone());
+        let resolver = StreamResolver::new(http.clone(), cache);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let player = RustPlayer::new(resolver, http, tx);
 
-        st.active_view = ViewId::Settings;
-        let cfg_txt = render_view(&mut st);
-        assert!(cfg_txt.contains("SYSTEM & DSP CONTROLS"));
+        let tracks: Vec<Track> = (0..12)
+            .map(|i| sample_track(&format!("t{i}"), &format!("Track {i}")))
+            .collect();
+        let orig_ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
+        player.append_many(tracks).await;
 
-        st.song_info = Some(SongInfo {
-            album: "Oxide MK-IV".into(),
-            release_date: "2026".into(),
-            views: "1.2M".into(),
-            likes: "48K".into(),
-            comments: "920".into(),
-            codec_info: "opus 48kHz stereo".into(),
-            credits: vec![SongCredit {
-                role: "Producer".into(),
-                text: "Klangwerk Studio".into(),
-            }],
-            failed: false,
-        });
-        st.modal = ModalMode::SongInfo;
-        let info_txt = render_view(&mut st);
-        assert!(info_txt.contains("SONG INFO & STUDIO CREDITS"));
-        assert!(info_txt.contains("1.2M plays"));
-        assert!(info_txt.contains("Klangwerk Studio"));
+        // Play next puts track at index 0
+        player.play_next(sample_track("next", "Play Next")).await;
+        assert_eq!(player.state.lock().await.queue[0].id, "next");
+        player.remove_queue_item(0).await;
 
-        st.modal = ModalMode::Help;
-        let help_txt = render_view(&mut st);
-        assert!(help_txt.contains("KEYBINDINGS"));
+        // Move item reorder
+        player.move_queue_item(0, 2).await;
+        assert_eq!(player.state.lock().await.queue[2].id, "t0");
+        player.move_queue_item(2, 0).await;
+        assert_eq!(player.state.lock().await.queue[0].id, "t0");
 
-        // Verify Sixel & Kitty TGP encoders + Right/Left rail focus rendering
-        st.modal = ModalMode::None;
-        st.focus_pane = FocusPane::RightRail;
-        st.right_cursor = 1;
-        let right_txt = render_view(&mut st);
-        assert!(right_txt.contains("Artist:"));
+        // Shuffle & unshuffle restores exact original order
+        let sh = player.toggle_shuffle().await;
+        assert!(sh);
+        let un = player.toggle_shuffle().await;
+        assert!(!un);
+        let restored: Vec<String> = player
+            .state
+            .lock()
+            .await
+            .queue
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        assert_eq!(restored, orig_ids);
 
-        st.focus_pane = FocusPane::LeftRail;
-        st.left_cursor = 2;
-        let left_txt = render_view(&mut st);
-        assert!(left_txt.contains("Quick Picks"));
+        // Append autoplay while stopped won't crash and respects clear
+        player.clear_queue().await;
+        assert!(player.state.lock().await.queue.is_empty());
+        assert!(!player.state.lock().await.shuffled);
 
-        let dummy_img = image::DynamicImage::new_rgb8(64, 48);
-        let sx = encode_sixel(&dummy_img, 120, 120);
-        assert!(sx.starts_with("\x1bP0;0;0q\"1;1;120;120"));
-        assert!(sx.ends_with("\x1b\\"));
-        let kt = encode_kitty_tgp(&dummy_img, 20, 10, 120, 120);
-        assert!(kt.starts_with("\x1b_Ga=T,f=24,s=120,v=120"));
-        assert!(kt.ends_with("\x1b\\"));
-
-        assert_eq!(
-            crate::ui::walzer::parse_probe_response("\x1b[?62;4;22;28c"),
-            Some(crate::ui::walzer::ImageProtocol::Sixel)
-        );
-        assert_eq!(
-            crate::ui::walzer::parse_probe_response("\x1b_Gi=31;OK\x1b\\\x1b[?62;c"),
-            Some(crate::ui::walzer::ImageProtocol::Kitty)
-        );
-        assert_eq!(crate::ui::walzer::parse_probe_response("\x1b[?1;2c"), None);
+        player.shutdown().await;
     }
 }

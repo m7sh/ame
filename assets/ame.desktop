@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ame
+Comment=Fast pure-Rust desktop YouTube Music player
+Exec=ame
+Icon=ame
+Terminal=false
+Categories=AudioVideo;Audio;Music;Player;
+StartupWMClass=ame
+Keywords=music;youtube;player;audio;streaming;

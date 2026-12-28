@@ -208,6 +208,12 @@ struct StoredDayBucket {
     plays: u64,
     #[serde(default)]
     seconds: f64,
+    #[serde(default)]
+    hours: Vec<f64>,
+    #[serde(default)]
+    tracks: HashMap<String, StoredTrackBucket>,
+    #[serde(default)]
+    artists: HashMap<String, StoredArtistBucket>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -291,7 +297,21 @@ impl StatsStore {
         };
         let b = self.load_bucket(&ym);
         b.total_plays += 1;
-        b.days.entry(day).or_default().plays += 1;
+        let db = b.days.entry(day).or_default();
+        db.plays += 1;
+        db.artists.entry(artist.clone()).or_default().plays += 1;
+        let dte = db.tracks.entry(track.id.clone()).or_insert_with(|| StoredTrackBucket {
+            id: track.id.clone(),
+            title: track.title.clone(),
+            artist: artist.clone(),
+            album: track.album.clone(),
+            duration: track.duration.clone(),
+            duration_seconds: track.duration_seconds,
+            thumbnail: track.thumbnail.clone(),
+            plays: 0,
+            seconds: 0.0,
+        });
+        dte.plays += 1;
         let te = b.tracks.entry(track.id.clone()).or_insert_with(|| StoredTrackBucket {
             id: track.id.clone(),
             title: track.title.clone(),
@@ -324,7 +344,25 @@ impl StatsStore {
         let b = self.load_bucket(&ym);
         b.total_seconds += seconds;
         b.hours[hour] += seconds;
-        b.days.entry(day).or_default().seconds += seconds;
+        let db = b.days.entry(day).or_default();
+        db.seconds += seconds;
+        if db.hours.len() != 24 {
+            db.hours = vec![0.0; 24];
+        }
+        db.hours[hour] += seconds;
+        db.artists.entry(artist.clone()).or_default().seconds += seconds;
+        let dte = db.tracks.entry(track.id.clone()).or_insert_with(|| StoredTrackBucket {
+            id: track.id.clone(),
+            title: track.title.clone(),
+            artist: artist.clone(),
+            album: track.album.clone(),
+            duration: track.duration.clone(),
+            duration_seconds: track.duration_seconds,
+            thumbnail: track.thumbnail.clone(),
+            plays: 0,
+            seconds: 0.0,
+        });
+        dte.seconds += seconds;
         let te = b.tracks.entry(track.id.clone()).or_insert_with(|| StoredTrackBucket {
             id: track.id.clone(),
             title: track.title.clone(),
@@ -375,13 +413,43 @@ impl StatsStore {
                 if let Some(d) = b.days.get(&today_str) {
                     summary.total_plays += d.plays;
                     summary.total_seconds += d.seconds;
+                    for (i, v) in d.hours.iter().take(24).enumerate() {
+                        summary.hourly_seconds[i] += *v;
+                    }
+                    for (tid, tb) in &d.tracks {
+                        let e = track_acc.entry(tid.clone()).or_insert_with(|| TrackStat {
+                            track: Track {
+                                id: tid.clone(),
+                                title: tb.title.clone(),
+                                artist: tb.artist.clone(),
+                                album: tb.album.clone(),
+                                duration: tb.duration.clone(),
+                                duration_seconds: tb.duration_seconds,
+                                thumbnail: tb.thumbnail.clone(),
+                                ..Default::default()
+                            },
+                            play_count: 0,
+                            listen_seconds: 0.0,
+                        });
+                        e.play_count += tb.plays;
+                        e.listen_seconds += tb.seconds;
+                    }
+                    for (name, ab) in &d.artists {
+                        let e = artist_acc.entry(name.clone()).or_insert_with(|| ArtistStat {
+                            name: name.clone(),
+                            play_count: 0,
+                            listen_seconds: 0.0,
+                        });
+                        e.play_count += ab.plays;
+                        e.listen_seconds += ab.seconds;
+                    }
                 }
-            } else {
-                summary.total_plays += b.total_plays;
-                summary.total_seconds += b.total_seconds;
-                for (i, v) in b.hours.iter().take(24).enumerate() {
-                    summary.hourly_seconds[i] += *v;
-                }
+                continue;
+            }
+            summary.total_plays += b.total_plays;
+            summary.total_seconds += b.total_seconds;
+            for (i, v) in b.hours.iter().take(24).enumerate() {
+                summary.hourly_seconds[i] += *v;
             }
             for (tid, tb) in b.tracks {
                 let e = track_acc.entry(tid.clone()).or_insert_with(|| TrackStat {
@@ -447,6 +515,29 @@ pub struct HomeBundleCache {
 impl HomeBundleCache {
     fn path() -> PathBuf {
         cache_dir().join("home_cache.json")
+    }
+
+    pub fn load() -> Option<Self> {
+        let raw = fs::read_to_string(Self::path()).ok()?;
+        serde_json::from_str::<Self>(&raw).ok()
+    }
+
+    pub fn save(&self) {
+        atomic_write_json(&Self::path(), self);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SavedQueue {
+    #[serde(default)]
+    pub current: Option<Track>,
+    #[serde(default)]
+    pub queue: Vec<Track>,
+}
+
+impl SavedQueue {
+    fn path() -> PathBuf {
+        data_dir().join("queue.json")
     }
 
     pub fn load() -> Option<Self> {

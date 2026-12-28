@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use egui::Color32;
 use image::DynamicImage;
-use ratatui::style::Color;
 
 pub fn parse_hex(hex: &str) -> Option<(u8, u8, u8)> {
     let s = hex.trim().trim_start_matches('#');
@@ -16,8 +16,14 @@ pub fn parse_hex(hex: &str) -> Option<(u8, u8, u8)> {
     Some((r, g, b))
 }
 
-pub fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color::Rgb(r, g, b)
+#[inline]
+pub fn c32(rgb: (u8, u8, u8)) -> Color32 {
+    Color32::from_rgb(rgb.0, rgb.1, rgb.2)
+}
+
+#[inline]
+pub fn c32a(rgb: (u8, u8, u8), alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(rgb.0, rgb.1, rgb.2, alpha)
 }
 
 pub fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), f: f32) -> (u8, u8, u8) {
@@ -280,8 +286,8 @@ impl ThemeManager {
         };
         if let Some((accent, primary)) = extract_artwork_colors(im) {
             let mut tinted = self.base_theme.clone();
-            tinted.accent = accent;
-            tinted.primary = primary;
+            tinted.accent = lerp_rgb(self.base_theme.accent, accent, 0.72);
+            tinted.primary = lerp_rgb(self.base_theme.primary, primary, 0.65);
             self.current_theme = tinted;
         } else {
             self.current_theme = self.base_theme.clone();

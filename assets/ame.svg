@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#101215"/>
+  <rect x="10" y="10" width="108" height="108" rx="22" fill="#f0b949"/>
+  <text x="64" y="83" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="62" fill="#111316">雨</text>
+</svg>

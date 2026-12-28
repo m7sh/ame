@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde_json::{Value, json};
 use tokio::process::Command;
+use tokio::sync::Notify;
 
 use crate::audio_cache::AudioCache;
 use crate::models::ResolvedStream;
@@ -85,6 +86,7 @@ struct ResolverState {
     url_cache: HashMap<String, (Instant, ResolvedStream)>,
     excluded_clients: HashMap<(String, String), Instant>,
     unplayable: HashMap<String, (Instant, String)>,
+    in_flight: HashMap<String, Arc<Notify>>,
 }
 
 #[derive(Clone)]
@@ -116,7 +118,7 @@ impl StreamResolver {
                 mime_type: ca.mime_type,
                 content_length: None,
                 loudness_db: ca.loudness_db,
-                duration_seconds: 0.0,
+                duration_seconds: ca.duration_seconds,
                 is_live: false,
                 cached_path: Some(ca.path.to_string_lossy().to_string()),
             });
@@ -155,7 +157,8 @@ impl StreamResolver {
             .await
             .ok()?;
         let text = resp.text().await.ok()?;
-        let re = Regex::new(r"Cg[A-Za-z0-9_%-]{40,}").ok()?;
+        static RE: OnceLock<Regex> = OnceLock::new();
+        let re = RE.get_or_init(|| Regex::new(r"Cg[A-Za-z0-9_%-]{40,}").unwrap());
         let found = re.find(&text)?.as_str().to_string();
         self.state.lock().unwrap().visitor_data = Some(found.clone());
         Some(found)
@@ -167,9 +170,54 @@ impl StreamResolver {
                 return Ok(fast);
             }
         }
-        if let Some((ts, reason)) = self.state.lock().unwrap().unplayable.get(video_id).cloned() {
-            if ts.elapsed() < UNPLAYABLE_TTL {
-                anyhow::bail!("{reason}");
+        // Coalesce concurrent requests for the same video_id
+        loop {
+            let wait_notify = {
+                let mut guard = self.state.lock().unwrap();
+                if !force_refresh {
+                    if let Some((ts, stream)) = guard.url_cache.get(video_id) {
+                        if ts.elapsed() < URL_TTL {
+                            return Ok(stream.clone());
+                        }
+                    }
+                }
+                if let Some(existing) = guard.in_flight.get(video_id) {
+                    Some(existing.clone())
+                } else {
+                    guard.in_flight.insert(video_id.to_string(), Arc::new(Notify::new()));
+                    None
+                }
+            };
+            if let Some(notify) = wait_notify {
+                notify.notified().await;
+                if let Some(fast) = self.get_cached_fast(video_id) {
+                    return Ok(fast);
+                }
+                continue;
+            }
+            break;
+        }
+
+        let res = self.resolve_inner(video_id, force_refresh).await;
+
+        let notify = self.state.lock().unwrap().in_flight.remove(video_id);
+        if let Some(n) = notify {
+            n.notify_waiters();
+        }
+        res
+    }
+
+    async fn resolve_inner(&self, video_id: &str, force_refresh: bool) -> anyhow::Result<ResolvedStream> {
+        if !force_refresh {
+            if let Some(fast) = self.get_cached_fast(video_id) {
+                return Ok(fast);
+            }
+        }
+        if !force_refresh {
+            if let Some((ts, reason)) = self.state.lock().unwrap().unplayable.get(video_id).cloned() {
+                if ts.elapsed() < UNPLAYABLE_TTL {
+                    anyhow::bail!("{reason}");
+                }
             }
         }
 
@@ -189,6 +237,7 @@ impl StreamResolver {
                 .collect()
         };
 
+        let mut last_err: Option<String> = None;
         for prof in PROFILES {
             if excluded.contains(prof.id) {
                 continue;
@@ -204,24 +253,33 @@ impl StreamResolver {
                 }
                 Ok(None) => continue,
                 Err(reason) => {
-                    self.state
-                        .lock()
-                        .unwrap()
-                        .unplayable
-                        .insert(video_id.to_string(), (Instant::now(), reason.clone()));
-                    anyhow::bail!("{reason}");
+                    // Remember the error, but keep trying other clients + yt-dlp fallback!
+                    last_err = Some(reason);
+                    continue;
                 }
             }
         }
 
         // Failsafe: yt-dlp subprocess when direct InnerTube clients are blocked/ciphered
-        let stream = self.yt_dlp_fallback(video_id).await?;
-        self.state
-            .lock()
-            .unwrap()
-            .url_cache
-            .insert(video_id.to_string(), (Instant::now(), stream.clone()));
-        Ok(stream)
+        match self.yt_dlp_fallback(video_id).await {
+            Ok(stream) => {
+                self.state
+                    .lock()
+                    .unwrap()
+                    .url_cache
+                    .insert(video_id.to_string(), (Instant::now(), stream.clone()));
+                Ok(stream)
+            }
+            Err(e) => {
+                let reason = last_err.unwrap_or_else(|| e.to_string());
+                self.state
+                    .lock()
+                    .unwrap()
+                    .unplayable
+                    .insert(video_id.to_string(), (Instant::now(), reason.clone()));
+                anyhow::bail!("{reason}")
+            }
+        }
     }
 
     async fn try_innertube_profile(
@@ -396,25 +454,50 @@ impl StreamResolver {
             anyhow::bail!("yt-dlp failed for {video_id}");
         }
         let data: Value = serde_json::from_slice(&out.stdout)?;
-        let stream_url = data["url"]
+        let fmt_node = if data["url"].as_str().is_some() {
+            &data
+        } else if let Some(req_fmts) = data["requested_formats"].as_array() {
+            req_fmts
+                .iter()
+                .find(|f| f["acodec"].as_str().map(|a| a != "none").unwrap_or(false)
+                    && f["vcodec"].as_str().map(|v| v == "none").unwrap_or(true))
+                .or_else(|| req_fmts.iter().find(|f| f["url"].as_str().is_some()))
+                .unwrap_or(&data)
+        } else {
+            &data
+        };
+        let stream_url = fmt_node["url"]
             .as_str()
             .map(str::to_string)
             .ok_or_else(|| anyhow::anyhow!("No stream url in yt-dlp output"))?;
-        let codec = data["acodec"].as_str().unwrap_or("opus").to_string();
-        let kbps = data["abr"].as_f64().unwrap_or(128.0) as u32;
+        let codec = fmt_node["acodec"]
+            .as_str()
+            .or_else(|| data["acodec"].as_str())
+            .unwrap_or("opus")
+            .to_string();
+        let kbps = fmt_node["abr"]
+            .as_f64()
+            .or_else(|| data["abr"].as_f64())
+            .unwrap_or(128.0) as u32;
         let mime = if codec.contains("opus") {
             "audio/webm".to_string()
         } else {
             "audio/mp4".to_string()
         };
         let mut headers = Vec::new();
-        if let Some(obj) = data["http_headers"].as_object() {
+        if let Some(obj) = fmt_node["http_headers"]
+            .as_object()
+            .or_else(|| data["http_headers"].as_object())
+        {
             for (k, v) in obj {
                 if let Some(vs) = v.as_str() {
                     headers.push((k.clone(), vs.to_string()));
                 }
             }
         }
+        let content_length = fmt_node["filesize"]
+            .as_u64()
+            .or_else(|| fmt_node["filesize_approx"].as_u64());
         Ok(ResolvedStream {
             video_id: video_id.to_string(),
             url: stream_url,
@@ -424,7 +507,7 @@ impl StreamResolver {
             client_id: "YTDLP".to_string(),
             headers,
             mime_type: mime,
-            content_length: None,
+            content_length,
             loudness_db: None,
             duration_seconds: data["duration"].as_f64().unwrap_or(0.0),
             is_live: data["is_live"].as_bool().unwrap_or(false),

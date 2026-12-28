@@ -129,7 +129,7 @@ pub enum AudioEvent {
     Buffering { deck_id: usize, active: bool },
     Duration { deck_id: usize, duration: f64 },
     Position { deck_id: usize, pos: f64, duration: f64 },
-    Ended { deck_id: usize },
+    Ended { deck_id: usize, generation: u64 },
     Error { deck_id: usize, message: String },
     Meter {
         bands: Vec<f32>,
@@ -235,6 +235,28 @@ impl ProgressiveHttpSource {
                         st.total_len = Some(cl);
                         if cl > 0 && cl <= 32 * 1024 * 1024 {
                             st.buf.reserve(cl as usize);
+                        }
+                    }
+                } else if resp.status().as_u16() == 200 {
+                    // Server ignored Range header and restarted from byte 0; reset buffer cleanly
+                    // instead of appending duplicate bytes and corrupting audio.
+                    offset = 0;
+                    let mut st = shared_bg.state.lock().unwrap();
+                    st.buf.clear();
+                    if let Some(cl) = resp.content_length() {
+                        st.total_len = Some(cl);
+                    }
+                } else if offset > 0 {
+                    if let Some(cr) = resp
+                        .headers()
+                        .get("content-range")
+                        .and_then(|v| v.to_str().ok())
+                    {
+                        if let Some((_, tot)) = cr.rsplit_once('/') {
+                            if let Ok(n) = tot.parse::<u64>() {
+                                let mut st = shared_bg.state.lock().unwrap();
+                                st.total_len = Some(n);
+                            }
                         }
                     }
                 }
@@ -518,21 +540,25 @@ impl EqFilterChain {
         chain
     }
 
-    pub fn update_preset(&mut self, sample_rate: f32, preset_id: &str) {
-        let preset = get_eq_preset(preset_id);
-        let any_nonzero = preset.gains_db.iter().any(|&g| g.abs() >= 0.05);
+    pub fn update_gains(&mut self, sample_rate: f32, gains_db: &[f64; 7]) {
+        let any_nonzero = gains_db.iter().any(|&g| g.abs() >= 0.05);
         self.enabled = any_nonzero;
-        let preamp_db = compute_preamp_db(&preset.gains_db) as f32;
+        let preamp_db = compute_preamp_db(gains_db) as f32;
         self.preamp_linear = 10.0f32.powf(preamp_db / 20.0);
 
         for (i, &hz) in EQ_BANDS_HZ.iter().enumerate() {
-            let g = preset.gains_db[i] as f32;
+            let g = gains_db[i] as f32;
             self.coeffs[i] = match i {
                 0 => design_low_shelf(sample_rate, hz as f32, g),
                 6 => design_high_shelf(sample_rate, hz as f32, g),
                 _ => design_peaking_eq(sample_rate, hz as f32, 1.1, g),
             };
         }
+    }
+
+    pub fn update_preset(&mut self, sample_rate: f32, preset_id: &str) {
+        let preset = get_eq_preset(preset_id);
+        self.update_gains(sample_rate, &preset.gains_db);
     }
 
     #[inline]
@@ -650,7 +676,15 @@ struct DeckRing {
 }
 
 impl DeckRing {
+    fn ensure_capacity(&mut self) {
+        let target = RING_CAPACITY_FRAMES * 2;
+        if self.samples.capacity() < target {
+            self.samples.reserve(target - self.samples.capacity());
+        }
+    }
+
     fn reset_for_track(&mut self, generation: u64, duration_hint: f64, loudness_db: f64) {
+        self.ensure_capacity();
         self.active = true;
         self.src_rate = 48_000;
         self.samples.clear();
@@ -856,10 +890,27 @@ impl SharedMixer {
                 let from_idx = self.crossfade.from_deck;
                 let to_idx = self.crossfade.to_deck;
 
+                let norm_from = if loudness_norm {
+                    let db = (-self.decks[from_idx].loudness_db).clamp(-12.0, 6.0) as f32;
+                    10.0f32.powf(db / 20.0)
+                } else {
+                    1.0
+                };
+                let norm_to = if loudness_norm {
+                    let db = (-self.decks[to_idx].loudness_db).clamp(-12.0, 6.0) as f32;
+                    10.0f32.powf(db / 20.0)
+                } else {
+                    1.0
+                };
+
                 let s_from = self.decks[from_idx].next_stereo_frame(out_rate, speed, false);
                 let s_to = self.decks[to_idx].next_stereo_frame(out_rate, speed, false);
 
-                self.crossfade.elapsed_frames += 1;
+                // Only advance crossfade once the incoming deck has started producing audio
+                // (or after a short grace period so crossfade never stalls forever if to_deck failed).
+                if s_to.is_some() || self.decks[to_idx].eof_reached || self.crossfade.elapsed_frames > 0 {
+                    self.crossfade.elapsed_frames += 1;
+                }
                 if self.crossfade.elapsed_frames >= self.crossfade.total_frames {
                     self.crossfade.active = false;
                     self.decks[from_idx].clear_stop(self.decks[from_idx].generation + 1);
@@ -868,7 +919,10 @@ impl SharedMixer {
 
                 let (fl, fr) = s_from.unwrap_or((0.0, 0.0));
                 let (tl, tr) = s_to.unwrap_or((0.0, 0.0));
-                (fl * gain_from + tl * gain_to, fr * gain_from + tr * gain_to)
+                (
+                    fl * norm_from * gain_from + tl * norm_to * gain_to,
+                    fr * norm_from * gain_from + tr * norm_to * gain_to,
+                )
             } else {
                 let d_idx = self.active_deck;
                 let d = &mut self.decks[d_idx];
@@ -879,10 +933,16 @@ impl SharedMixer {
                     1.0
                 };
                 match d.next_stereo_frame(out_rate, speed, skip_silence) {
-                    Some((sl, sr)) => (sl * gain_norm, sr * gain_norm),
+                    Some((sl, sr)) => {
+                        d.buffering = false;
+                        (sl * gain_norm, sr * gain_norm)
+                    }
                     None => {
-                        if d.eof_reached && d.available_frames() < 2 {
+                        if d.active && !d.eof_reached {
+                            d.buffering = true;
+                        } else if d.eof_reached && d.available_frames() < 2 {
                             d.eof_emitted = true;
+                            d.buffering = false;
                         }
                         (0.0, 0.0)
                     }
@@ -890,15 +950,17 @@ impl SharedMixer {
             };
 
             (l, r) = self.eq.process_stereo(l, r);
-            // Soft limiter + master volume
-            l = (l * vol).clamp(-1.0, 1.0);
-            r = (r * vol).clamp(-1.0, 1.0);
-            if l.abs() > 0.92 {
-                l = l.signum() * (0.92 + ((l.abs() - 0.92) / 0.08).tanh() * 0.075);
+            // Master volume -> soft limiter (BEFORE hard clamp so peaks > 1.0 are softly saturated!)
+            l *= vol;
+            r *= vol;
+            if l.abs() > 0.90 {
+                l = l.signum() * (0.90 + ((l.abs() - 0.90) / 0.10).tanh() * 0.095);
             }
-            if r.abs() > 0.92 {
-                r = r.signum() * (0.92 + ((r.abs() - 0.92) / 0.08).tanh() * 0.075);
+            if r.abs() > 0.90 {
+                r = r.signum() * (0.90 + ((r.abs() - 0.90) / 0.10).tanh() * 0.095);
             }
+            l = l.clamp(-1.0, 1.0);
+            r = r.clamp(-1.0, 1.0);
 
             self.push_fft_mono((l + r) * 0.5);
             self.sq_sum_l += (l as f64) * (l as f64);
@@ -1056,28 +1118,34 @@ impl AudioEngine {
                 let mut fft_scratch = vec![0.0f32; FFT_SIZE];
                 let mut last_pos_emit = Instant::now();
                 let mut prev_buffering = [false, false];
-                let mut prev_eof = [false, false];
+                let mut prev_eof_gen: [Option<u64>; 2] = [None, None];
                 let mut idle_settled = true;
 
                 while !shutdown.load(Ordering::Relaxed) {
-                    let sleep_ms = if idle_settled { 140 } else { 40 };
+                    let sleep_ms = if idle_settled { 120 } else { 33 };
                     std::thread::sleep(Duration::from_millis(sleep_ms));
-                    let (active_deck, is_running, buf_states, pos, dur, ended, (l_db, r_db)) = {
+                    let (report_deck, report_gen, is_running, buf_states, pos, dur, ended, (l_db, r_db)) = {
                         let mut mx = mixer.lock().unwrap();
-                        let d = mx.active_deck;
-                        let running = mx.decks[d].active && !mx.paused;
+                        let d = if mx.crossfade.active {
+                            mx.crossfade.to_deck
+                        } else {
+                            mx.active_deck
+                        };
+                        let gen_id = mx.decks[d].generation;
+                        let running = (mx.decks[d].active || mx.crossfade.active) && !mx.paused;
                         if running {
                             mx.snapshot_fft(&mut fft_scratch);
                         }
                         let deck_pos = mx.decks[d].pos_secs();
                         let deck_dur = mx.decks[d].duration_secs;
                         let buf = [mx.decks[0].buffering, mx.decks[1].buffering];
-                        let eof = mx.decks[d].active
+                        let eof = !mx.crossfade.active
+                            && mx.decks[d].active
                             && mx.decks[d].eof_reached
                             && mx.decks[d].eof_emitted
                             && mx.decks[d].available_frames() < 2;
                         let levels = mx.take_stereo_db();
-                        (d, running, buf, deck_pos, deck_dur, eof, levels)
+                        (d, gen_id, running, buf, deck_pos, deck_dur, eof, levels)
                     };
 
                     for i in 0..2 {
@@ -1090,13 +1158,14 @@ impl AudioEngine {
                         }
                     }
 
-                    if ended && !prev_eof[active_deck] {
-                        prev_eof[active_deck] = true;
+                    if ended && prev_eof_gen[report_deck] != Some(report_gen) {
+                        prev_eof_gen[report_deck] = Some(report_gen);
                         let _ = ev_tx.send(AudioEvent::Ended {
-                            deck_id: active_deck,
+                            deck_id: report_deck,
+                            generation: report_gen,
                         });
-                    } else if !ended {
-                        prev_eof[active_deck] = false;
+                    } else if !ended && prev_eof_gen[report_deck] == Some(report_gen) {
+                        prev_eof_gen[report_deck] = None;
                     }
 
                     if is_running {
@@ -1107,10 +1176,10 @@ impl AudioEngine {
                             left_db: l_db,
                             right_db: r_db,
                         });
-                        if last_pos_emit.elapsed() >= Duration::from_millis(200) {
+                        if last_pos_emit.elapsed() >= Duration::from_millis(120) {
                             last_pos_emit = Instant::now();
                             let _ = ev_tx.send(AudioEvent::Position {
-                                deck_id: active_deck,
+                                deck_id: report_deck,
                                 pos,
                                 duration: dur,
                             });
@@ -1461,6 +1530,26 @@ impl AudioEngine {
                     }
                     continue;
                 }
+                Err(SymphoniaError::IoError(e)) => {
+                    if !is_canceled() {
+                        let played_any = {
+                            let mx = mixer.lock().unwrap();
+                            mx.decks[deck_id].played_frames > 0
+                        };
+                        if played_any {
+                            let _ = ev_tx.send(AudioEvent::Error {
+                                deck_id,
+                                message: format!("Stream interrupted: {e}"),
+                            });
+                        } else {
+                            let _ = ev_tx.send(AudioEvent::Error {
+                                deck_id,
+                                message: format!("Stream read failed: {e}"),
+                            });
+                        }
+                    }
+                    break;
+                }
                 Err(SymphoniaError::ResetRequired) => {
                     if let Some(ref mut d) = opus_dec {
                         d.reset_state(48_000);
@@ -1470,10 +1559,19 @@ impl AudioEngine {
                     }
                     continue;
                 }
-                Err(_) => {
-                    // Skip corrupt packet / end gracefully on fatal demux error
+                Err(e) => {
                     let mut mx = mixer.lock().unwrap();
                     if mx.decks[deck_id].generation == gen_id {
+                        let dur = mx.decks[deck_id].duration_secs;
+                        let pos = mx.decks[deck_id].pos_secs();
+                        if dur > 5.0 && pos + 5.0 < dur && !is_canceled() {
+                            drop(mx);
+                            let _ = ev_tx.send(AudioEvent::Error {
+                                deck_id,
+                                message: format!("Decode stream error: {e}"),
+                            });
+                            break;
+                        }
                         mx.decks[deck_id].eof_reached = true;
                         mx.decks[deck_id].buffering = false;
                     }
@@ -1598,7 +1696,11 @@ impl AudioEngine {
     pub fn seek_to(&self, seconds: f64) {
         let active_deck = {
             let mx = self.mixer.lock().unwrap();
-            mx.active_deck
+            if mx.crossfade.active {
+                mx.crossfade.to_deck
+            } else {
+                mx.active_deck
+            }
         };
         let handles = self.handles.lock().unwrap();
         *handles[active_deck].seek_req.lock().unwrap() = Some(seconds.max(0.0));
@@ -1607,8 +1709,13 @@ impl AudioEngine {
     pub fn seek_rel(&self, delta: f64) {
         let (active_deck, cur, dur) = {
             let mx = self.mixer.lock().unwrap();
-            let d = &mx.decks[mx.active_deck];
-            (mx.active_deck, d.pos_secs(), d.duration_secs)
+            let idx = if mx.crossfade.active {
+                mx.crossfade.to_deck
+            } else {
+                mx.active_deck
+            };
+            let d = &mx.decks[idx];
+            (idx, d.pos_secs(), d.duration_secs)
         };
         let target = if dur > 0.5 {
             (cur + delta).clamp(0.0, (dur - 0.5).max(0.0))
@@ -1617,6 +1724,20 @@ impl AudioEngine {
         };
         let handles = self.handles.lock().unwrap();
         *handles[active_deck].seek_req.lock().unwrap() = Some(target);
+    }
+
+    pub fn set_eq_gains(&self, gains_db: &[f64; 7]) {
+        let mut mx = self.mixer.lock().unwrap();
+        let rate = mx.out_rate as f32;
+        mx.eq.update_gains(rate, gains_db);
+    }
+
+    pub fn cancel_deck_if_gen(&self, deck_id: usize, gen_id: u64) {
+        let deck_id = deck_id.min(1);
+        let handles = self.handles.lock().unwrap();
+        if handles[deck_id].generation == gen_id {
+            handles[deck_id].cancel.store(true, Ordering::Relaxed);
+        }
     }
 
     pub fn set_volume(&self, volume: u8) {

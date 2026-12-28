@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launcher script for ame — terminal YouTube Music player
+# Launcher script for ame — pure-Rust desktop YouTube Music player
 SOURCE="${BASH_SOURCE[0]}"
 CALLER_BIN="$SOURCE"
 while [ -h "$SOURCE" ]; do
@@ -20,37 +20,21 @@ case "${1:-}" in
         ;;
     --help|-h)
         cat << 'EOF'
-ame — minimal, keyboard-driven YouTube Music player for the terminal
+ame — fast, pure-Rust desktop YouTube Music player
 
 Usage:
-  ame                  Launch player
-  ame --update         Update ame to the latest version
+  ame                  Launch desktop app
+  ame --version        Show version
+  ame --update         Update ame and rebuild release binary
   ame --uninstall      Uninstall ame and remove symlinks / data
   ame --help, -h       Show this help message
-
-Options for update:
-  ame --update --check           Check for available updates without applying
-  ame --update --force           Force reinstall dependencies
-
-Options for uninstallation:
-  ame --uninstall --purge        Purge all user data (~/.local/share/ame)
-  ame --uninstall --keep-data    Retain user data (favourites and history)
-  ame --uninstall --dry-run      Preview removal without deleting files
-  ame --uninstall -y, --yes      Non-interactive confirmation
-
-Cheatsheet & documentation:
-  https://github.com/m7sh/ame
 EOF
         exit 0
         ;;
 esac
 
-cd "$DIR" || exit 1
-
 if [ -x "$DIR/target/release/ame" ]; then
     exec "$DIR/target/release/ame" "$@"
-elif [ -x "$DIR/.venv/bin/python" ]; then
-    exec "$DIR/.venv/bin/python" "$DIR/app.py" "$@"
 else
-    exec python3 "$DIR/app.py" "$@"
+    cargo build --release --manifest-path "$DIR/Cargo.toml" && exec "$DIR/target/release/ame" "$@"
 fi

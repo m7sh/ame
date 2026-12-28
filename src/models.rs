@@ -114,10 +114,11 @@ pub struct SongInfo {
     pub failed: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum LoopMode {
     #[default]
     Off,
+    LoopAll,
     LoopOne,
     StopAfterOne,
 }
@@ -125,7 +126,8 @@ pub enum LoopMode {
 impl LoopMode {
     pub fn next(self) -> Self {
         match self {
-            LoopMode::Off => LoopMode::LoopOne,
+            LoopMode::Off => LoopMode::LoopAll,
+            LoopMode::LoopAll => LoopMode::LoopOne,
             LoopMode::LoopOne => LoopMode::StopAfterOne,
             LoopMode::StopAfterOne => LoopMode::Off,
         }
@@ -134,8 +136,18 @@ impl LoopMode {
     pub fn as_str(self) -> &'static str {
         match self {
             LoopMode::Off => "off",
+            LoopMode::LoopAll => "loop_all",
             LoopMode::LoopOne => "loop_one",
             LoopMode::StopAfterOne => "stop_after_one",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            LoopMode::Off => "Off",
+            LoopMode::LoopAll => "All",
+            LoopMode::LoopOne => "One",
+            LoopMode::StopAfterOne => "Stop 1",
         }
     }
 }
@@ -147,11 +159,14 @@ pub struct AppSettings {
     pub crossfade_seconds: u64,
     pub loudness_normalization: bool,
     pub speed: f64,
+    pub volume: u8,
     pub eq_preset: String,
+    pub custom_eq_gains: [f64; 7],
     pub skip_silence: bool,
     pub show_nerd_stats: bool,
     pub dynamic_art_tint: bool,
     pub show_sidebar: bool,
+    pub show_right_panel: bool,
     pub visualizer_enabled: bool,
     pub theme_mode: String,
     pub discord_rpc: bool,
@@ -167,13 +182,16 @@ impl Default for AppSettings {
             crossfade_seconds: 0,
             loudness_normalization: true,
             speed: 1.0,
+            volume: 80,
             eq_preset: "flat".to_string(),
+            custom_eq_gains: [0.0; 7],
             skip_silence: false,
             show_nerd_stats: true,
             dynamic_art_tint: true,
             show_sidebar: true,
+            show_right_panel: true,
             visualizer_enabled: true,
-            theme_mode: "beatline".to_string(),
+            theme_mode: "omarchy".to_string(),
             discord_rpc: true,
             mpris_enabled: true,
             scrobble_enabled: true,

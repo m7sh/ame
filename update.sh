@@ -186,33 +186,25 @@ if [ "$STASHED" = true ]; then
 fi
 
 if [ -f "$DIR/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
-    if [ "$FORCE" = true ] || [ ! -x "$DIR/target/release/ame" ] || ! git diff --quiet "$LOCAL_FULL" "$NEW_HASH" -- src/ Cargo.toml Cargo.lock build.rs 2>/dev/null; then
+    if [ "$FORCE" = true ] || [ ! -x "$DIR/target/release/ame" ] || ! git diff --quiet "$LOCAL_FULL" "$NEW_HASH" -- src/ Cargo.toml Cargo.lock build.rs assets/ 2>/dev/null; then
         log_step "Building optimized Rust release binary..."
         if cargo build --release --manifest-path "$DIR/Cargo.toml"; then
             log_success "Rust binary built (target/release/ame)."
         else
-            log_warn "Rust build failed; launcher will fall back to Python if available."
+            log_error "Rust build failed."
+            exit 1
         fi
     fi
 fi
 
-# Update dependencies if requirements.txt changed or force requested
-REQ_CHANGED=false
-if [ "$FORCE" = true ]; then
-    REQ_CHANGED=true
-elif ! git diff --quiet "$LOCAL_FULL" "$NEW_HASH" -- requirements.txt 2>/dev/null; then
-    REQ_CHANGED=true
+# Ensure desktop entry & icon are installed if XDG directories exist
+if [ -f "$DIR/assets/ame.svg" ]; then
+    mkdir -p "$HOME/.local/share/icons/hicolor/scalable/apps"
+    cp "$DIR/assets/ame.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/ame.svg"
 fi
-
-if [ "$REQ_CHANGED" = true ] && [ -f "$DIR/requirements.txt" ]; then
-    log_step "Updating Python dependencies..."
-    if [ -x "$DIR/.venv/bin/pip" ]; then
-        "$DIR/.venv/bin/pip" install --quiet -r "$DIR/requirements.txt"
-        log_success "Python dependencies updated in .venv."
-    elif command -v pip3 >/dev/null 2>&1; then
-        pip3 install --quiet --user -r "$DIR/requirements.txt" 2>/dev/null || true
-        log_success "Python dependencies updated."
-    fi
+if [ -f "$DIR/assets/ame.desktop" ]; then
+    mkdir -p "$HOME/.local/share/applications"
+    cp "$DIR/assets/ame.desktop" "$HOME/.local/share/applications/ame.desktop"
 fi
 
 # Ensure launcher symlink is in place
