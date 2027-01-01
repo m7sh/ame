@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePlayer } from '@/state/player';
+import { useUi } from '@/state/ui';
 import {
   parseRgbColor,
   resolveAmbientEffect,
@@ -43,6 +44,29 @@ interface ShootingStar {
   life: number;
   maxLife: number;
   length: number;
+}
+
+const FRAME_MS = 1000 / 30;
+const MAX_DPR = 1.25;
+
+/** Pre-bakes a soft radial glow sprite once per color so hot frames use drawImage instead of allocating gradients. */
+function makeGlowSprite(rgb: [number, number, number], coreRgb: [number, number, number] = rgb): HTMLCanvasElement {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gctx = c.getContext('2d');
+  if (gctx) {
+    const half = size / 2;
+    const grad = gctx.createRadialGradient(half, half, 0.5, half, half, half);
+    grad.addColorStop(0, `rgba(${coreRgb[0]}, ${coreRgb[1]}, ${coreRgb[2]}, 1)`);
+    grad.addColorStop(0.38, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.72)`);
+    grad.addColorStop(0.7, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.16)`);
+    grad.addColorStop(1, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`);
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, size, size);
+  }
+  return c;
 }
 
 const INTENSITY_SCALE: Record<AmbientIntensity, { count: number; alpha: number; glow: number }> = {
@@ -214,6 +238,7 @@ export function AmbientBackdrop() {
   const album = usePlayer((s) => s.queue[s.index]?.track?.album?.name ?? null);
   const artworkUrl = usePlayer((s) => s.nowPlaying?.artworkUrl ?? null);
   const artworkColor = useArtworkColor(artworkUrl);
+  const fullScreenOpen = useUi((s) => s.fullScreenPhase === 'open');
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mood = useMemo(
@@ -223,12 +248,12 @@ export function AmbientBackdrop() {
 
   const scale = INTENSITY_SCALE[intensity];
   const accentHex = artworkColor?.accent ?? 'var(--keyColor)';
-  const glowActive = hasTrack && mood !== null;
-  const glowOpacity = glowActive ? (playing ? 0.22 * scale.glow : 0.1 * scale.glow) : 0;
+  const glowActive = hasTrack && mood !== null && !fullScreenOpen;
+  const glowOpacity = glowActive ? (playing ? 0.24 * scale.glow : 0.11 * scale.glow) : 0;
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !mood || !hasTrack) return;
+    if (!canvas || !mood || !hasTrack || fullScreenOpen) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -244,14 +269,14 @@ export function AmbientBackdrop() {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
 
-    const baseCount = mood === 'embers' ? 28 : mood === 'snow' ? 38 : mood === 'starlight' ? 44 : 24;
+    const baseCount = mood === 'embers' ? 24 : mood === 'snow' ? 32 : mood === 'starlight' ? 38 : 20;
     const targetCount = Math.max(8, Math.round(baseCount * scale.count));
     const particles: Particle[] = Array.from({ length: targetCount }, () => makeParticle(mood, width, height, true));
     let wisp: SparkWisp = {
@@ -275,8 +300,17 @@ export function AmbientBackdrop() {
     const accentRgb = parseRgbColor(artworkColor?.accent, readKeyRgb());
     const warmGold: [number, number, number] = mixRgb([255, 194, 102], accentRgb, 0.28);
     const coolWhite: [number, number, number] = mixRgb([244, 246, 255], accentRgb, 0.16);
+    const emberSprites = [
+      makeGlowSprite(warmGold, [255, 248, 224]),
+      makeGlowSprite(mixRgb(warmGold, [255, 138, 72], 0.5), [255, 242, 210]),
+    ];
+    const fireflySprites = [
+      makeGlowSprite(accentRgb),
+      makeGlowSprite(mixRgb(accentRgb, warmGold, 0.45)),
+    ];
 
     let raf = 0;
+    let timer = 0;
     let last = performance.now();
 
     const drawFrame = (dt: number) => {
@@ -324,26 +358,19 @@ export function AmbientBackdrop() {
 
         if (mood === 'embers') {
           const col = mixRgb(warmGold, [255, 138, 72], p.hueMix * 0.55);
+          const sprite = emberSprites[p.hueMix > 0.5 ? 1 : 0]!;
+          const radius = p.size * 3.4;
           // Delicate upward glowing streak (floating ember / candle spark)
-          const tailGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.tail);
-          tailGrad.addColorStop(0, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha * 0.72})`);
-          tailGrad.addColorStop(0.45, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha * 0.22})`);
-          tailGrad.addColorStop(1, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0)`);
-          ctx.strokeStyle = tailGrad;
+          ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha * 0.36})`;
           ctx.lineWidth = Math.max(0.9, p.size * 0.58);
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(p.x - Math.sin(p.phase) * 2.5, p.y + p.tail);
           ctx.stroke();
 
-          const glow = ctx.createRadialGradient(p.x, p.y, 0.2, p.x, p.y, p.size * 3.4);
-          glow.addColorStop(0, `rgba(255, 248, 224, ${alpha})`);
-          glow.addColorStop(0.38, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha * 0.8})`);
-          glow.addColorStop(1, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0)`);
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * 3.4, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, p.x - radius, p.y - radius, radius * 2, radius * 2);
+          ctx.globalAlpha = 1;
         } else if (mood === 'snow') {
           ctx.fillStyle = `rgba(${coolWhite[0]}, ${coolWhite[1]}, ${coolWhite[2]}, ${alpha})`;
           ctx.beginPath();
@@ -356,15 +383,11 @@ export function AmbientBackdrop() {
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          const col = mixRgb(accentRgb, warmGold, p.hueMix * 0.45);
-          const orb = ctx.createRadialGradient(p.x, p.y, 0.2, p.x, p.y, p.size * 3.6);
-          orb.addColorStop(0, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha * 0.95})`);
-          orb.addColorStop(0.5, `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha * 0.28})`);
-          orb.addColorStop(1, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0)`);
-          ctx.fillStyle = orb;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * 3.6, 0, Math.PI * 2);
-          ctx.fill();
+          const sprite = fireflySprites[p.hueMix > 0.5 ? 1 : 0]!;
+          const radius = p.size * 3.6;
+          ctx.globalAlpha = alpha * 0.9;
+          ctx.drawImage(sprite, p.x - radius, p.y - radius, radius * 2, radius * 2);
+          ctx.globalAlpha = 1;
         }
       }
 
@@ -449,13 +472,18 @@ export function AmbientBackdrop() {
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      raf = 0;
+      const dt = Math.min(0.06, Math.max(0.001, (now - last) / 1000));
       last = now;
       if (!document.hidden) drawFrame(dt);
       if (playing && !document.hidden) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        raf = 0;
+        timer = window.setTimeout(
+          () => {
+            timer = 0;
+            if (!document.hidden) raf = requestAnimationFrame(tick);
+          },
+          Math.max(0, now + FRAME_MS - 4 - performance.now()),
+        );
       }
     };
 
@@ -466,7 +494,7 @@ export function AmbientBackdrop() {
     }
 
     const onVisibility = () => {
-      if (!document.hidden && playing && !raf) {
+      if (!document.hidden && playing && !raf && !timer) {
         last = performance.now();
         raf = requestAnimationFrame(tick);
       }
@@ -475,28 +503,29 @@ export function AmbientBackdrop() {
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      if (timer) clearTimeout(timer);
       observer?.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [mood, hasTrack, playing, scale.count, scale.alpha, artworkColor?.accent]);
+  }, [mood, hasTrack, fullScreenOpen, playing, scale.count, scale.alpha, artworkColor?.accent]);
 
-  if (!mood || !hasTrack) return null;
+  if (!mood || !hasTrack || fullScreenOpen) return null;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-2 overflow-hidden" aria-hidden="true">
-      {/* Subtle sidebar-edge & top ambient glow reacting to active artwork/Omarchy accent */}
+      {/* Zero-blur radial-gradient ambient glows (replaces costly GPU blur passes). */}
       <div
-        className="absolute -left-24 top-1/4 h-[62vh] w-[420px] rounded-full blur-[110px] transition-[opacity,background] duration-1000 ease-in-out max-sm:hidden"
+        className="absolute -left-24 top-1/6 h-[74vh] w-[520px] transition-[opacity,background] duration-1000 ease-in-out max-sm:hidden"
         style={{
           opacity: glowOpacity,
-          background: `radial-gradient(circle, ${accentHex} 0%, transparent 72%)`,
+          background: `radial-gradient(closest-side, ${accentHex} 0%, color-mix(in srgb, ${accentHex} 28%, transparent) 46%, transparent 100%)`,
         }}
       />
       <div
-        className="absolute -top-28 right-1/6 h-[420px] w-[540px] rounded-full blur-[130px] transition-[opacity,background] duration-1000 ease-in-out"
+        className="absolute -top-32 right-[12%] h-[520px] w-[680px] transition-[opacity,background] duration-1000 ease-in-out"
         style={{
-          opacity: glowOpacity * 0.72,
-          background: `radial-gradient(circle, ${accentHex} 0%, transparent 74%)`,
+          opacity: glowOpacity * 0.78,
+          background: `radial-gradient(closest-side, ${accentHex} 0%, color-mix(in srgb, ${accentHex} 22%, transparent) 50%, transparent 100%)`,
         }}
       />
       <canvas ref={canvasRef} className="absolute inset-0 size-full" />

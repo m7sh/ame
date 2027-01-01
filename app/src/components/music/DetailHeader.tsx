@@ -59,7 +59,7 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, rightAct
   const isPlaying = usePlayer((s) => isCurrent && (s.status === 'playing' || s.status === 'buffering'));
   return (
     <div className="relative overflow-hidden">
-      {/* Subtle full-width motion video backdrop behind the album header when a motion clip is available. */}
+      {/* Single full-width motion video backdrop behind the album header (avoids duplicate HLS decoders). */}
       {motion && (
         <div
           className="pointer-events-none absolute inset-x-0 top-0 h-[440px] overflow-hidden max-md:h-[360px]"
@@ -69,14 +69,14 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, rightAct
             key={`banner:${motion.url}`}
             motion={motion}
             layout="apple-hero"
-            className="absolute inset-0 size-full scale-105 opacity-0 blur-[2px] transition-opacity duration-700 ease-in data-ready:opacity-45"
+            className="absolute inset-0 size-full scale-[1.03] opacity-0 transition-opacity duration-700 ease-in data-ready:opacity-48"
             playing={!covered}
           />
           <div
-            className="absolute inset-0 bg-[linear-gradient(90deg,var(--page-tint,var(--pageBG))_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_68%,transparent)_14%,transparent_36%,transparent_80%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_60%,transparent)_100%)]"
+            className="absolute inset-0 bg-[linear-gradient(90deg,var(--page-tint,var(--pageBG))_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_72%,transparent)_14%,transparent_38%,transparent_80%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_62%,transparent)_100%)]"
           />
           <div
-            className="absolute inset-0 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--page-tint,var(--pageBG))_22%,transparent)_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_52%,transparent)_58%,var(--page-tint,var(--pageBG))_100%)]"
+            className="absolute inset-0 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--page-tint,var(--pageBG))_20%,transparent)_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_52%,transparent)_58%,var(--page-tint,var(--pageBG))_100%)]"
           />
         </div>
       )}
@@ -93,15 +93,6 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, rightAct
             </div>
           )}
           <Artwork src={info.thumbnail} displayWidth={HIGHEST_SQUARE_SIZE} radius="var(--radius-artwork-large)" eager />
-          {/* Apple's motion artwork, over the cover once it's playing. */}
-          {motion && (
-            <MotionArtwork
-              key={motion.url}
-              motion={motion}
-              className="absolute inset-0 size-full rounded-artwork-lg object-cover opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
-              playing={!covered}
-            />
-          )}
           {isCurrent && (
             <PlayingIndicator playing={isPlaying} className="pointer-events-none absolute right-3 bottom-3 z-2" />
           )}

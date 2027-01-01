@@ -659,13 +659,9 @@ export default function ArtistPage() {
             />
           )}
         </div>
-        {/* Melt the left edge of the hero/animation cleanly into the page tint so no hard vertical seam shows beside the sidebar. */}
+        {/* Melt the left edge of the hero/animation cleanly into the page tint without live video backdrop blur readbacks. */}
         <div
-          className="pointer-events-none absolute inset-0 z-1 [backdrop-filter:blur(24px)] [mask-image:linear-gradient(90deg,#000_0%,#000_4%,transparent_16%)] max-sm:hidden"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute inset-0 z-1 bg-[linear-gradient(90deg,var(--page-tint,var(--pageBG))_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_86%,transparent)_3%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_48%,transparent)_8%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_14%,transparent)_13%,transparent_18%)] max-sm:hidden"
+          className="pointer-events-none absolute inset-0 z-1 bg-[linear-gradient(90deg,var(--page-tint,var(--pageBG))_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_92%,transparent)_4%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_56%,transparent)_9%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_18%,transparent)_15%,transparent_21%)] max-sm:hidden"
           aria-hidden="true"
         />
         {/* Deep vertical melt into the page tint so the wordmark and glass buttons stay sharp over bright video clips. */}

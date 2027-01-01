@@ -113,9 +113,15 @@ if [ -f "$DIR/assets/ame.svg" ]; then
     mkdir -p "$HOME/.local/share/icons/hicolor/scalable/apps"
     cp "$DIR/assets/ame.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/ame.svg"
 fi
+if [ -f "$DIR/desktop/build/icon.png" ]; then
+    mkdir -p "$HOME/.local/share/icons/hicolor/512x512/apps"
+    cp "$DIR/desktop/build/icon.png" "$HOME/.local/share/icons/hicolor/512x512/apps/ame.png"
+fi
 if [ -f "$DIR/assets/ame.desktop" ]; then
     mkdir -p "$HOME/.local/share/applications"
     cp "$DIR/assets/ame.desktop" "$HOME/.local/share/applications/ame.desktop"
 fi
+gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
 printf "\n${BOLD}${GREEN}ame has been successfully updated!${RESET}\n\n"

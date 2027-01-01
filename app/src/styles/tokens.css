@@ -112,7 +112,7 @@
   --glassMaterialShadowColor: rgba(0, 0, 0, 0.45);
   --glassMaterialInnerStroke: #f0eaed;
   --glassMaterialInnerStrokeAlpha: 0.16;
-  --glassMaterialBackdropFilter: saturate(220%) blur(16px);
+  --glassMaterialBackdropFilter: saturate(180%) blur(14px);
   --liquidGlassTint: rgba(35, 14, 24, 0.22);
 
   --systemStandardThinMaterialSover: rgba(35, 14, 24, 0.56);

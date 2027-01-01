@@ -13,7 +13,7 @@ import {
 
 const FRAME_MS = 1000 / 30;
 const FADE_MS = 1400;
-const MAX_BACKING_DIM = 1440;
+const MAX_BACKING_DIM = 640;
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 function useReducedMotion(): boolean {

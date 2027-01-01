@@ -423,7 +423,7 @@
 /* The player pill and floating sidebar glass with 0.5px inner stroke. */
 @utility glass-pill {
   background-color: var(--glassMaterialBackground);
-  backdrop-filter: saturate(2.2) blur(16px);
+  backdrop-filter: saturate(1.8) blur(14px);
   box-shadow: 0 10px 40px var(--glassMaterialShadowColor);
 
   &::after {

@@ -166,10 +166,10 @@ export function PlayerBar() {
         {hasTrack && !hidden && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-x-6 -inset-y-3 rounded-pill blur-[26px] transition-[opacity,background] duration-700"
+            className="pointer-events-none absolute -inset-x-10 -inset-y-6 rounded-pill transition-[opacity,background] duration-700"
             style={{
-              opacity: playing ? 0.34 : 0.14,
-              background: `radial-gradient(ellipse 70% 100% at 50% 60%, ${artworkColor?.accent ?? 'var(--keyColor)'} 0%, transparent 72%)`,
+              opacity: playing ? 0.36 : 0.14,
+              background: `radial-gradient(closest-side at 50% 58%, ${artworkColor?.accent ?? 'var(--keyColor)'} 0%, color-mix(in srgb, ${artworkColor?.accent ?? 'var(--keyColor)'} 26%, transparent) 48%, transparent 100%)`,
             }}
           />
         )}
