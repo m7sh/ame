@@ -8,6 +8,10 @@
   A desktop music player tailored for <strong>Omarchy</strong> and Linux, built on <a href="https://github.com/TeamBitChord/BitChord-PC">TeamBitChord/BitChord-PC</a>.
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/now-playing.webp" alt="ame full-screen player showing a music video with synced lyrics and playback controls" width="100%" />
+</p>
+
 ---
 
 ## Highlights
@@ -22,6 +26,41 @@
 - **Native system tray menu** — Wayland/StatusNotifierItem tray context menu with Play/Pause, Previous, Next, Shuffle, Repeat, Mute, Open, and Quit.
 - **Performance tuned** — zero-blur radial glows, capped DPR and WebGL backing resolution (`640`), lighter glass blurs, and no permanent scroll-layer promotion on the main view.
 - **Built-in updater & CLI update** — checks [GitHub Releases](https://github.com/m7sh/ame/releases) for newer versions in-app, plus `ame --update` for source installs.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/home.webp" alt="Home page with recently played tracks, song mixes, and playlists" /><br />
+      <sub><b>Home</b> — personalized shelves and playlists</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/artist.webp" alt="Artist page with a full-bleed motion artwork banner" /><br />
+      <sub><b>Artist</b> — full-bleed motion artwork banner</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/album.webp" alt="Album page with artwork-tinted background and tracklist" /><br />
+      <sub><b>Album</b> — artwork-tinted pages and tracklists</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/search.webp" alt="Search results for Dua Lipa" /><br />
+      <sub><b>Search</b> — artists, albums, songs, and playlists</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/appearance.webp" alt="Appearance settings with Omarchy theme sync and ambient playback effects" /><br />
+      <sub><b>Appearance</b> — Omarchy theme sync, ambient effects, and animated artwork</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/playlist.webp" alt="Playlist page with a collage header and tracklist" /><br />
+      <sub><b>Playlists</b> — collage headers and full tracklists</sub>
+    </td>
+  </tr>
+</table>
 
 ## Requirements
 
