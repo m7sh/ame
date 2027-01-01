@@ -109,6 +109,8 @@ vi.mock('@/data/apple/artistArt', () => ({
 
 vi.mock('@/data/apple/motionArt', () => ({
   useAppleSettings: () => ({ artwork: true, motion: false }),
+  useTrackMotion: () => null,
+  useAlbumMotion: () => null,
 }));
 
 vi.mock('@/data/artistSignature', () => ({

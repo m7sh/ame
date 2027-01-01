@@ -1,10 +1,11 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Shuffle } from 'lucide-react';
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useParams } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { BackButton, overlayGlassButtonClass } from '@/components/BackButton';
 import { ShareIcon } from '@/components/icons/MenuIcons';
-import { PlayIcon } from '@/components/icons/Transport';
+import { PauseIcon, PlayIcon } from '@/components/icons/Transport';
 import { desktop } from '@/desktop';
 import { Artwork } from '@/components/music/Artwork';
 import { DescriptionText } from '@/components/music/DescriptionText';
@@ -12,7 +13,7 @@ import { ExplicitBadge } from '@/components/music/ExplicitBadge';
 import { TrackLockup } from '@/components/music/Lockups';
 import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { browseHref, hrefFor } from '@/components/music/links';
-import { playList, playTrack } from '@/components/music/play';
+import { playList, playTrack, shuffleList } from '@/components/music/play';
 import {
   ShelfArrows,
   Shelves,
@@ -24,7 +25,7 @@ import {
 import { LoadError, NeedsExtension } from '@/components/music/States';
 import { requestAppleAccess, useAppleArtistArt, useUngrantedAppleOrigins, type AppleArtistArt } from '@/data/apple/artistArt';
 import { selectArtistHeroSource } from '@/data/artistHeroSource';
-import { useAppleSettings } from '@/data/apple/motionArt';
+import { useAlbumMotion, useAppleSettings, useTrackMotion } from '@/data/apple/motionArt';
 import { useArtistSignature, usePreparedSignatureSrc, type ArtistSignature } from '@/data/artistSignature';
 import { metered, useReducedMotion } from '@/data/spotify/canvas';
 import { albumQuery, playlistQuery, useArtist, useYouTubeReady } from '@/data/music/queries';
@@ -34,6 +35,7 @@ import { useArtworkColor, type ArtworkColor } from '@/lib/artworkColor';
 import { useArtistIconColor, useIsDarkTheme, usePageTint } from '@/lib/usePageTint';
 import { queryClient } from '@/lib/queryClient';
 import { ArtistSkeleton } from '@/skeletons/PageSkeletons';
+import { usePlayer } from '@/state/player';
 import { copyText } from '@/state/toast';
 import { useUi } from '@/state/ui';
 
@@ -456,6 +458,43 @@ export default function ArtistPage() {
   const [ytHeroError, setYtHeroError] = useState<string | null>(null);
   const [appleHeroSize, setAppleHeroSize] = useState<{ url: string; width: number; height: number } | null>(null);
   const allowMotion = motionEnabled && !reducedMotion && !metered();
+  const artistName = artist.data?.name ?? null;
+  const nowPlaying = usePlayer((s) => s.nowPlaying);
+  const playingAlbumName = usePlayer((s) => s.queue[s.index]?.track?.album?.name ?? null);
+  const playingThisArtist = Boolean(
+    artistName &&
+      nowPlaying &&
+      nowPlaying.artist.toLowerCase().includes(artistName.toLowerCase()),
+  );
+  const isPlayingArtist = usePlayer((s) => playingThisArtist && (s.status === 'playing' || s.status === 'buffering'));
+  const togglePlay = usePlayer((s) => s.togglePlay);
+  const topSong = artist.data?.topSongs[0] ?? null;
+  const latestReleaseCandidate = useMemo(
+    () => (artist.data ? pickLatestRelease(artist.data.shelves) : null),
+    [artist.data],
+  );
+  const needsFallbackMotion = allowMotion && !apple?.motion && Boolean(artistName);
+  const playingTrackMotion = useTrackMotion(
+    needsFallbackMotion && playingThisArtist ? nowPlaying?.title : null,
+    needsFallbackMotion && playingThisArtist ? artistName : null,
+    needsFallbackMotion && playingThisArtist ? playingAlbumName : null,
+    needsFallbackMotion && playingThisArtist ? nowPlaying?.videoId : null,
+  );
+  const topTrackMotion = useTrackMotion(
+    needsFallbackMotion && !playingTrackMotion && topSong ? topSong.title : null,
+    needsFallbackMotion && !playingTrackMotion && topSong ? artistName : null,
+    needsFallbackMotion && !playingTrackMotion && topSong ? topSong.album?.name ?? null : null,
+    needsFallbackMotion && !playingTrackMotion && topSong ? topSong.videoId : null,
+  );
+  const latestAlbumMotion = useAlbumMotion(
+    needsFallbackMotion && !playingTrackMotion && !topTrackMotion && latestReleaseCandidate?.kind === 'album'
+      ? latestReleaseCandidate.title
+      : null,
+    needsFallbackMotion && !playingTrackMotion && !topTrackMotion && latestReleaseCandidate?.kind === 'album'
+      ? artistName
+      : null,
+  );
+  const fallbackHeroMotion = playingTrackMotion ?? topTrackMotion ?? latestAlbumMotion ?? null;
 
   const upgradedYtHero = upgradeSquareYoutubeHero(artist.data?.heroImage);
   const ytHeroSrc =
@@ -503,7 +542,8 @@ export default function ArtistPage() {
   const topSongs = { title: `${data.name}: Top Songs`, type: 'artist' as const, id: data.id };
   const latestRelease = pickLatestRelease(data.shelves);
   const activeMotion = heroSource === 'apple-motion';
-  const heroAspect = activeMotion && motionAspect && motionAspect >= 1.35 ? motionAspect : 1165 / 604;
+  const heroMotion = activeMotion ? (apple?.motion ?? null) : (allowMotion ? fallbackHeroMotion : null);
+  const heroAspect = heroMotion && motionAspect && motionAspect >= 1.35 ? motionAspect : 1165 / 604;
 
   const staticHeroStyle = (natural: { width: number; height: number } | null): CSSProperties => {
     const naturalAspect = natural && natural.height > 0 ? natural.width / natural.height : null;
@@ -608,13 +648,13 @@ export default function ArtistPage() {
               }}
             />
           )}
-          {activeMotion && apple?.motion && (
+          {heroMotion && (
             <MotionArtwork
-              key={apple.motion.url}
-              motion={apple.motion}
+              key={heroMotion.url}
+              motion={heroMotion}
               layout="apple-hero"
               onNaturalAspect={setMotionAspect}
-              className="absolute inset-0 size-full opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
+              className="absolute inset-0 size-full opacity-0 transition-opacity duration-700 ease-in data-ready:opacity-100"
               playing={!covered}
             />
           )}
@@ -628,33 +668,45 @@ export default function ArtistPage() {
           className="pointer-events-none absolute inset-0 z-1 bg-[linear-gradient(90deg,var(--page-tint,var(--pageBG))_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_86%,transparent)_3%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_48%,transparent)_8%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_14%,transparent)_13%,transparent_18%)] max-sm:hidden"
           aria-hidden="true"
         />
-        {/* The image melts into the page at the bottom (Apple's masked blur frame), into Apple's colour when the page is tinted with it. */}
+        {/* Deep vertical melt into the page tint so the wordmark and glass buttons stay sharp over bright video clips. */}
         <div
-          className="pointer-events-none absolute inset-0 z-1 bg-[linear-gradient(180deg,transparent_45%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_70%,transparent)_80%,var(--page-tint,var(--pageBG))_100%)]"
+          className="pointer-events-none absolute inset-0 z-1 bg-[linear-gradient(180deg,transparent_36%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_58%,transparent)_70%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_92%,transparent)_88%,var(--page-tint,var(--pageBG))_100%)]"
           aria-hidden="true"
         />
         <div className="absolute inset-x-0 bottom-6 z-2 flex flex-col items-center gap-1.5 px-(--body-gutter) text-center">
           <ArtistName name={data.name} apple={apple} signature={signature} darkSurface={darkSurface} />
           {data.audience && <p className="type-callout-emphasized text-secondary">{data.audience}</p>}
-          <button
-            // The 56px key-colour play button.
-            className="mt-2.5 grid size-14 place-items-center rounded-full bg-(--play-fill,var(--keyColorBG)) text-(--play-glyph,#fff) shadow-[0_2px_6px_-4px_#0006,inset_0_0_2px_#ffffff1a] disabled:opacity-40 enabled:hover:scale-[1.04]"
-            // Apple's fill for the Play circle, with the triangle in the page's colour,
-            // as the phone cuts it out of the circle; white without a key colour.
-            style={
-              useAppleVisual && apple
-                ? ({
-                    '--play-fill': apple.keyColor ?? (tint?.dark ? '#ffffff' : '#111111'),
-                    '--play-glyph': apple.background,
-                  } as CSSProperties)
-                : undefined
-            }
-            aria-label={`Play ${data.name}`}
-            disabled={!data.topSongs.length}
-            onClick={() => playList(data.topSongs, 0, { source: topSongs })}
-          >
-            <PlayIcon size={26} />
-          </button>
+          <div className="mt-2.5 flex items-center justify-center gap-3">
+            <button
+              type="button"
+              className={`${overlayGlassButtonClass} size-10!`}
+              aria-label={`Shuffle ${data.name}`}
+              title="Shuffle"
+              disabled={!data.topSongs.length}
+              onClick={() => shuffleList(data.topSongs, { source: topSongs })}
+            >
+              <Shuffle size={17} strokeWidth={2.2} />
+            </button>
+            <button
+              type="button"
+              // The 56px key-colour play/pause button.
+              className="grid size-14 place-items-center rounded-full bg-(--play-fill,var(--keyColorBG)) text-(--play-glyph,#fff) shadow-[0_6px_22px_#00000059,inset_0_0_2px_#ffffff24] transition-transform duration-150 disabled:opacity-40 enabled:hover:scale-[1.05]"
+              // Apple's fill for the Play circle, with the glyph in the page's colour; white/accent without one.
+              style={
+                useAppleVisual && apple
+                  ? ({
+                      '--play-fill': apple.keyColor ?? (tint?.dark ? '#ffffff' : '#111111'),
+                      '--play-glyph': apple.background,
+                    } as CSSProperties)
+                  : undefined
+              }
+              aria-label={isPlayingArtist ? `Pause ${data.name}` : `Play ${data.name}`}
+              disabled={!data.topSongs.length && !playingThisArtist}
+              onClick={() => (playingThisArtist ? togglePlay() : playList(data.topSongs, 0, { source: topSongs }))}
+            >
+              {isPlayingArtist ? <PauseIcon size={25} /> : <PlayIcon size={26} />}
+            </button>
+          </div>
           {!apple && appleUngranted.length > 0 && (
             // The lyrics panel's permission notice, as a pill over the photograph.
             <div className="mt-3 flex items-center gap-2.5 rounded-pill bg-[#0000004d] py-1.5 pr-2 pl-3.5 type-callout text-[#ffffffcc] [backdrop-filter:blur(20px)_saturate(1.6)]">

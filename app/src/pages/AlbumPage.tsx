@@ -6,11 +6,12 @@ import { playList, shuffleList } from '@/components/music/play';
 import { Shelves } from '@/components/music/ShelfView';
 import { LoadError, NeedsExtension } from '@/components/music/States';
 import { TrackList } from '@/components/music/TrackList';
-import { useAlbumMotion } from '@/data/apple/motionArt';
+import { useAlbumMotion, useTrackMotion } from '@/data/apple/motionArt';
 import { useAlbum, useYouTubeReady } from '@/data/music/queries';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePageTint } from '@/lib/usePageTint';
 import { AlbumSkeleton } from '@/skeletons/PageSkeletons';
+import { usePlayer } from '@/state/player';
 import { detailFooter } from './pageStyles';
 
 /** An album (report §3): header, numbered tracks, footer, "more" shelves. */
@@ -19,7 +20,24 @@ export default function AlbumPage() {
   const { missing } = useYouTubeReady();
   const album = useAlbum(id);
   usePageTint(useArtworkColor(album.data?.thumbnail));
-  const motion = useAlbumMotion(album.data?.title, album.data?.artists.map((a) => a.name).join(', '));
+  const albumArtists = album.data?.artists.map((a) => a.name).join(', ') ?? '';
+  const albumMotion = useAlbumMotion(album.data?.title, albumArtists);
+  const nowPlaying = usePlayer((s) => s.nowPlaying);
+  const activeSourceId = usePlayer((s) => (s.nowPlaying ? (s.queue[s.index]?.source?.id ?? null) : null));
+  const activeAlbumName = usePlayer((s) => s.queue[s.index]?.track?.album?.name ?? null);
+  const playingThisAlbum = Boolean(
+    album.data &&
+      nowPlaying &&
+      (activeSourceId === album.data.id ||
+        (activeAlbumName && activeAlbumName.trim().toLowerCase() === album.data.title.trim().toLowerCase())),
+  );
+  const trackMotion = useTrackMotion(
+    playingThisAlbum ? nowPlaying?.title : null,
+    playingThisAlbum ? (nowPlaying?.artist || albumArtists) : null,
+    playingThisAlbum ? album.data?.title ?? null : null,
+    playingThisAlbum ? nowPlaying?.videoId : null,
+  );
+  const motion = trackMotion ?? albumMotion;
 
   const data = album.data;
   const numberedTracks = useMemo(

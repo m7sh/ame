@@ -58,12 +58,33 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, rightAct
   });
   const isPlaying = usePlayer((s) => isCurrent && (s.status === 'playing' || s.status === 'buffering'));
   return (
-    <>
-      <div className="mx-(--body-gutter) pt-5 max-md:pt-4">
+    <div className="relative overflow-hidden">
+      {/* Subtle full-width motion video backdrop behind the album header when a motion clip is available. */}
+      {motion && (
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-[440px] overflow-hidden max-md:h-[360px]"
+          aria-hidden="true"
+        >
+          <MotionArtwork
+            key={`banner:${motion.url}`}
+            motion={motion}
+            layout="apple-hero"
+            className="absolute inset-0 size-full scale-105 opacity-0 blur-[2px] transition-opacity duration-700 ease-in data-ready:opacity-45"
+            playing={!covered}
+          />
+          <div
+            className="absolute inset-0 bg-[linear-gradient(90deg,var(--page-tint,var(--pageBG))_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_68%,transparent)_14%,transparent_36%,transparent_80%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_60%,transparent)_100%)]"
+          />
+          <div
+            className="absolute inset-0 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--page-tint,var(--pageBG))_22%,transparent)_0%,color-mix(in_srgb,var(--page-tint,var(--pageBG))_52%,transparent)_58%,var(--page-tint,var(--pageBG))_100%)]"
+          />
+        </div>
+      )}
+      <div className="relative z-1 mx-(--body-gutter) pt-5 max-md:pt-4">
         <BackButton />
       </div>
       {/* Artwork beside the headings, description and actions; stacked and centred below 768px. */}
-      <div className="mx-(--body-gutter) mb-10 grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_1fr_auto] gap-x-[34px] pt-5 [grid-template-areas:'artwork_headings'_'artwork_description'_'artwork_actions'] max-md:grid-cols-[1fr] max-md:grid-rows-[auto] max-md:justify-items-center max-md:pt-3 max-md:text-center max-md:[grid-template-areas:'artwork'_'headings'_'actions'_'description']">
+      <div className="relative z-1 mx-(--body-gutter) mb-10 grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_1fr_auto] gap-x-[34px] pt-5 [grid-template-areas:'artwork_headings'_'artwork_description'_'artwork_actions'] max-md:grid-cols-[1fr] max-md:grid-rows-[auto] max-md:justify-items-center max-md:pt-3 max-md:text-center max-md:[grid-template-areas:'artwork'_'headings'_'actions'_'description']">
         <div className="relative w-[270px] self-start rounded-artwork-lg shadow-[0_10px_20px_0_var(--radiosityShadowColor)] [grid-area:artwork] max-lg:w-[220px] max-md:w-[min(270px,70vw)]">
           {info.thumbnail && (
             // A blurred copy behind the artwork: Apple's radiosity glow.
@@ -147,6 +168,6 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, rightAct
           {rightActions && <div className="flex items-center gap-2.5 md:ml-auto">{rightActions}</div>}
         </div>
       </div>
-    </>
+    </div>
   );
 }
