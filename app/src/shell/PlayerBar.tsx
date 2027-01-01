@@ -14,6 +14,7 @@ import { FavoriteButton } from '@/components/music/FavoriteButton';
 import { PillLoader } from '@/components/PillLoader';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { highestArtwork } from '@/lib/artwork';
+import { useArtworkColor } from '@/lib/artworkColor';
 import { meshPalette } from '@/lib/meshPalette';
 import { usePlayer } from '@/state/player';
 import { DevicesButton } from '@/connect/DevicesButton';
@@ -46,6 +47,7 @@ export function PlayerBar() {
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? null);
   const artworkUrl = usePlayer((s) => s.nowPlaying?.artworkUrl ?? null);
+  const artworkColor = useArtworkColor(artworkUrl);
   // The queue's entry for what's playing: the track menu needs the full track.
   const track = usePlayer((s) => {
     const entry = s.queue[s.index]?.track;
@@ -161,6 +163,16 @@ export function PlayerBar() {
     >
       {/* Untransformed wrapper so FullScreenPlayer always measures the resting pill bounds. */}
       <div data-player-pill className="relative h-(--player-pill-height) w-[min(668px,100%)] rounded-pill">
+        {hasTrack && !hidden && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-x-6 -inset-y-3 rounded-pill blur-[26px] transition-[opacity,background] duration-700"
+            style={{
+              opacity: playing ? 0.34 : 0.14,
+              background: `radial-gradient(ellipse 70% 100% at 50% 60%, ${artworkColor?.accent ?? 'var(--keyColor)'} 0%, transparent 72%)`,
+            }}
+          />
+        )}
         <div
           data-pill-catching={catching || undefined}
           onAnimationEnd={() => setCatching(false)}

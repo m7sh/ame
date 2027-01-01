@@ -1,5 +1,5 @@
 ﻿import { lazy, Suspense, useEffect, useState } from 'react';
-import { AudioLines, ChevronRight, Gauge, Layers, Link2, Palette, PenTool, Quote, ShieldCheck } from 'lucide-react';
+import { AudioLines, ChevronRight, Gauge, Layers, Link2, Palette, PenTool, Quote, ShieldCheck, Sparkles } from 'lucide-react';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { useAppleSettings, type MotionQuality } from '@/data/apple/motionArt';
@@ -15,7 +15,23 @@ import { useLyricsSettings } from '@/lyrics/settings';
 import { AppleMusicToggles, LyricSourcesAccess, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 import { useOmarchyTheme } from '@/state/omarchyTheme';
+import { useAmbientEffects, type AmbientEffectMode, type AmbientIntensity } from '@/shell/ambientEffects';
 import { useUi, type FullScreenTheme } from '@/state/ui';
+
+const AMBIENT_MODE_OPTIONS: { value: AmbientEffectMode; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'embers', label: 'Embers' },
+  { value: 'fireflies', label: 'Motes' },
+  { value: 'snow', label: 'Snow' },
+  { value: 'starlight', label: 'Stars' },
+  { value: 'off', label: 'Off' },
+];
+
+const AMBIENT_INTENSITY_OPTIONS: { value: AmbientIntensity; label: string }[] = [
+  { value: 'subtle', label: 'Subtle' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'vivid', label: 'Vivid' },
+];
 
 const LyricsSettings = lazy(() => import('@/shell/LyricsSettings').then((m) => ({ default: m.LyricsSettings })));
 
@@ -181,6 +197,10 @@ export default function AppearanceSettingsPage() {
   const present = extension.state === 'present';
   const [lyrics, setLyrics] = useState(false);
   const omarchyPalette = useOmarchyTheme((s) => s.palette);
+  const ambientMode = useAmbientEffects((s) => s.mode);
+  const setAmbientMode = useAmbientEffects((s) => s.setMode);
+  const ambientIntensity = useAmbientEffects((s) => s.intensity);
+  const setAmbientIntensity = useAmbientEffects((s) => s.setIntensity);
   const fullScreenTheme = useUi((s) => s.fullScreenTheme);
   const setFullScreenTheme = useUi((s) => s.setFullScreenTheme);
   const motion = useAppleSettings((s) => s.motion);
@@ -217,6 +237,36 @@ export default function AppearanceSettingsPage() {
               <span>Omarchy</span>
             </span>
           </div>
+        </section>
+
+        <section className={`${settingsUi.group} mt-3`}>
+          <div className={`${settingsUi.row} gap-4`}>
+            <span className={settingsUi.rowIcon} aria-hidden="true"><Sparkles size={18} /></span>
+            <span className={settingsUi.rowText}>
+              <span>Ambient Playback Effects</span>
+              <span className={settingsUi.rowDetail}>
+                Floating particles and reactive edge glow while music plays (Auto matches track mood).
+              </span>
+            </span>
+            <SegmentedPills
+              label="Ambient Playback Effects"
+              value={ambientMode}
+              options={AMBIENT_MODE_OPTIONS}
+              onChange={setAmbientMode}
+            />
+          </div>
+          {ambientMode !== 'off' && (
+            <div className={`${settingsUi.row} gap-4`}>
+              <span className={settingsUi.rowIcon} aria-hidden="true"><Gauge size={18} /></span>
+              <span className={settingsUi.rowLabel}>Effect Intensity</span>
+              <SegmentedPills
+                label="Effect Intensity"
+                value={ambientIntensity}
+                options={AMBIENT_INTENSITY_OPTIONS}
+                onChange={setAmbientIntensity}
+              />
+            </div>
+          )}
         </section>
 
         <section className={`${settingsUi.group} mt-3`}>
