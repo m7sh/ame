@@ -10,8 +10,9 @@ import { useUi } from '@/state/ui';
  * app's colour scheme and active artwork/artist page tint
  * (`data-tint` tokens in tokens.css).
  *
- * On the web (no desktop API) or on macOS (which keeps its own
- * traffic-light controls in titleBarStyle: 'hidden'), nothing
+ * On the web (no desktop API), on macOS (which keeps its own
+ * traffic-light controls in titleBarStyle: 'hidden'), or on Linux
+ * (where window managers handle window controls natively), nothing
  * renders.
  */
 export function WindowControls() {
@@ -35,8 +36,8 @@ export function WindowControls() {
   }, [mac, fullScreen, windowFullScreen]);
 
   if (!desktop?.windowControls) return null;
-  // macOS uses its native traffic lights even with titleBarStyle:'hidden'.
-  if (mac) return null;
+  // macOS uses its native traffic lights and Linux relies on the window manager.
+  if (desktop.platform !== 'win32') return null;
 
   const controls = desktop.windowControls;
 

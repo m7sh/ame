@@ -536,8 +536,8 @@ function useUngranted(): string[] {
 
 const NO_STATES: Partial<Record<LyricsSourceId, SourceState>> = {};
 
-/** The desktop window controls take the top 44px on Windows and Linux; keep the picker clear of them. */
-const PANEL_TOP = desktop?.windowControls && desktop.platform !== 'darwin' ? 'top-11' : 'top-0';
+/** The desktop window controls take the top 44px on Windows; keep the picker clear of them. */
+const PANEL_TOP = desktop?.windowControls && desktop.platform === 'win32' ? 'top-11' : 'top-0';
 
 /** The provider picker: which provider these lyrics are from, and the others' answers for this track. */
 function ProviderPicker({

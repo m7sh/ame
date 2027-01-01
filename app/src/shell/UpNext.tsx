@@ -110,7 +110,7 @@ function Row({
   );
 }
 
-const hasWindowControls = Boolean(desktop?.windowControls && desktop.platform !== 'darwin');
+const hasWindowControls = Boolean(desktop?.windowControls && desktop.platform === 'win32');
 
 const SCROLL_PROXIMITY_PX = 48;
 const MIN_THUMB_HEIGHT_PX = 28;

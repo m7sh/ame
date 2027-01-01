@@ -1,7 +1,7 @@
 {
   "name": "@bitchord/desktop",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "ame desktop music player (based on TeamBitChord/BitChord-PC)",
   "author": "m7sh",
   "homepage": "https://github.com/m7sh/ame",

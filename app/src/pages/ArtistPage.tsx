@@ -558,7 +558,7 @@ export default function ArtistPage() {
     appleMatch ?? (apple ? { width: apple.heroAspect, height: 1 } : null),
   );
 
-  const hasWindowControls = Boolean(desktop?.windowControls && desktop.platform !== 'darwin');
+  const hasWindowControls = Boolean(desktop?.windowControls && desktop.platform === 'win32');
   const shareUrl = data.id.startsWith('UC')
     ? `https://music.youtube.com/channel/${data.id}`
     : `https://music.youtube.com/browse/${data.id}`;
