@@ -60,13 +60,11 @@ function ConnectLinkRow() {
 }
 
 const DESKTOP_DETAIL = desktop?.platform === 'darwin' ? 'Menu bar' : 'System tray';
-const DEVELOPER_HREF = 'https://github.com/kushagrasinghx';
-const DESKTOP_DEVELOPER_HREF = 'https://github.com/TeamBitChord/BitChord-PC/graphs/contributors';
+const DEVELOPER_HREF = 'https://github.com/m7sh';
 const COLOPHON_LINKS = [
-  { label: 'GitHub', href: 'https://github.com/TeamBitChord/BitChord-PC' },
-  { label: 'Developer', href: desktop || config.desktop ? DESKTOP_DEVELOPER_HREF : DEVELOPER_HREF },
-  { label: 'Discord', href: 'https://discord.gg/pDdKfrdHY6' },
-  { label: 'Website', href: 'https://bitchord.kushagrasingh.in/' },
+  { label: 'GitHub', href: 'https://github.com/m7sh/ame' },
+  { label: 'Developer', href: DEVELOPER_HREF },
+  { label: 'Releases', href: 'https://github.com/m7sh/ame/releases' },
 ] as const;
 
 /** Main settings page, mirroring the Android SettingsSheet layout. */
@@ -174,7 +172,7 @@ export default function SettingsPage() {
                   className="cursor-pointer rounded-xs transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
                   title="What’s new in this version"
                 >
-                  BitChord Desktop v{appVersion}
+                  ame Desktop v{appVersion}
                 </button>
               ) : (
                 <span>ame Desktop</span>

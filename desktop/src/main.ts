@@ -246,10 +246,10 @@ function serveBridge(): void {
       // The extension's connect page asks for discord.com and then reads the
       // session; a desktop app has nothing to ask, so it goes straight on.
       if (path.startsWith('/discord.html')) {
-        discord.connectFromTab(() => {}).catch((error: unknown) => console.warn('BitChord: connecting Discord failed', error));
+        discord.connectFromTab(() => {}).catch((error: unknown) => console.warn('ame: connecting Discord failed', error));
         return;
       }
-      console.warn(`BitChord: no desktop page for ${EXTENSION_ORIGIN}${path}`);
+      console.warn(`ame: no desktop page for ${EXTENSION_ORIGIN}${path}`);
     },
   });
 }
@@ -383,7 +383,7 @@ app.whenReady().then(async () => {
   try {
     ensureAppFolders();
   } catch (error) {
-    console.error('BitChord: failed creating app folders', error);
+    console.error('ame: failed creating app folders', error);
   }
   serveRenderer();
   serveAddonMedia(PAGE_ORIGIN);

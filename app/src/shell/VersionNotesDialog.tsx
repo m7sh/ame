@@ -4,7 +4,7 @@ import { desktop } from '@/desktop';
 import { ReleaseNotes } from './ReleaseNotes';
 
 /** Shown when the release notes carry no image of their own. */
-const FALLBACK_BANNER = 'https://raw.githubusercontent.com/kushagrasinghx/BitChord/main/Banner.png';
+const FALLBACK_BANNER: string | null = null;
 
 /** Every image a body embeds: a Markdown image or an HTML `<img>`. */
 const IMAGES = /!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>/gi;
@@ -54,11 +54,11 @@ export function VersionNotesDialog({ version, onClose }: { version: string; onCl
   }, []);
 
   const embedded = state.notes?.notes ? firstImage(state.notes.notes) : null;
-  // The release's own banner, then the fallback if it has none (or fails to load).
+  // The release's own banner, then the fallback if configured (and not failed).
   const banner =
     embedded && !failedBanners.has(embedded.url)
       ? embedded.url
-      : !failedBanners.has(FALLBACK_BANNER)
+      : FALLBACK_BANNER && !failedBanners.has(FALLBACK_BANNER)
         ? FALLBACK_BANNER
         : null;
 

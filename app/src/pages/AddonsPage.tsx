@@ -99,7 +99,7 @@ export default function AddonsPage() {
           <AddAddon />
         </section>
         <p className={settingsUi.footer}>
-          An addon is a server you host or were given a link to. BitChord asks it for songs over plain HTTP; no code is downloaded or run.
+          An addon is a server you host or were given a link to. ame asks it for songs over plain HTTP; no code is downloaded or run.
           Addons are asked in this order, before YouTube Music.
         </p>
       </div>
@@ -178,7 +178,7 @@ function AddonRow({ source, first, last }: { source: AddonConfig; first: boolean
           }}
           onCancel={() => setConfirming(false)}
         >
-          BitChord stops asking it for songs. You can add it again with its URL.
+          ame stops asking it for songs. You can add it again with its URL.
         </ConfirmDialog>
       )}
     </div>

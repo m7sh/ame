@@ -1,10 +1,10 @@
 {
   "name": "@bitchord/desktop",
   "private": true,
-  "version": "5.0.0",
+  "version": "1.0.0",
   "description": "ame desktop music player (based on TeamBitChord/BitChord-PC)",
-  "author": "Kushagra Singh",
-  "homepage": "https://bitchord.in",
+  "author": "m7sh",
+  "homepage": "https://github.com/m7sh/ame",
   "main": "out/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",

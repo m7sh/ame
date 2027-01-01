@@ -31,7 +31,7 @@ export default function ConnectSettingsPage() {
         <section className={settingsUi.group}>
           <Toggle
             label="Find Phones on This Network"
-            detail="Play on ame/BitChord for Android over the same Wi-Fi or Ethernet, the phone's hotspot, or USB tethering. Only phones you pair can be controlled."
+            detail="Play on ame over the same Wi-Fi or Ethernet, the phone's hotspot, or USB tethering. Only phones you pair can be controlled."
             icon={<Wifi size={18} />}
             checked={snapshot?.enabled ?? true}
             onChange={(on) => void setConnect({ enabled: on })}

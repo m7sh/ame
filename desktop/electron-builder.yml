@@ -3,7 +3,7 @@
 # .github/workflows/desktop.yml, one runner per OS.
 appId: dev.ame.desktop
 productName: ame
-copyright: Copyright © Kushagra Singh
+copyright: Copyright © m7sh (based on BitChord-PC, GPL-3.0)
 directories:
   output: release
   buildResources: build
@@ -50,7 +50,7 @@ linux:
   # The package name (@bitchord/desktop) can't name a file; Linux programs are lowercase.
   executableName: ame
   category: AudioVideo;Audio;Player
-  maintainer: Kushagra Singh
+  maintainer: m7sh
   synopsis: Music player for YouTube Music
   target:
     - target: AppImage

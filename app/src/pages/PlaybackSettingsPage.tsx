@@ -271,7 +271,7 @@ export default function PlaybackSettingsPage() {
               )}
             </section>
             <p className={settingsUi.footer}>
-              Experimental Windows feature. While WASAPI Exclusive is active, BitChord locks the chosen DAC at the track’s sample rate and
+              Experimental Windows feature. While WASAPI Exclusive is active, ame locks the chosen DAC at the track’s sample rate and
               bypasses app digital volume, Crossfade, and Automix DSP. Other Windows apps cannot play to that exclusive endpoint until
               playback pauses or switches back.
             </p>
