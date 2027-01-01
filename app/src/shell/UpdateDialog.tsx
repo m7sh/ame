@@ -34,26 +34,34 @@ const INSTALL_HINT: Record<UpdateSnapshot['installKind'], string> = {
   nsis: 'ame will close, update and open again.',
   dmg: 'ame will close and open the installer. Drag ame into Applications to replace this version.',
   appimage: 'ame will restart on the new version.',
-  deb: 'Your package installer will open to finish the update.',
+  deb: 'Your system will prompt to install the package and restart ame.',
+  source: 'ame will pull the latest update, rebuild and restart automatically.',
 };
 
 export function UpdateDialog({ snapshot, onClose }: { snapshot: UpdateSnapshot; onClose: () => void }) {
   const update = snapshot.available!;
   const { download } = snapshot;
+  const isSource = snapshot.installKind === 'source';
   const name = `ame ${update.version}`;
   const updates = desktop?.updates;
   const openRelease = () => void updates?.openRelease();
 
   const message =
     download.state === 'downloading'
-      ? `Downloading ${name}…`
+      ? isSource
+        ? `Updating ${name} and rebuilding…`
+        : `Downloading ${name}…`
       : download.state === 'ready'
         ? `${name} is ready to install. ${INSTALL_HINT[snapshot.installKind]}`
         : download.state === 'failed'
-          ? `Couldn’t download ${name}.`
-          : update.asset
-            ? `${name} is available to download. You have ${snapshot.currentVersion}.`
-            : `${name} is available on GitHub. You have ${snapshot.currentVersion}.`;
+          ? isSource
+            ? `Couldn’t update ${name}.`
+            : `Couldn’t download ${name}.`
+          : isSource
+            ? `${name} is available. You have ${snapshot.currentVersion}. ${INSTALL_HINT.source}`
+            : update.asset
+              ? `${name} is available to download. You have ${snapshot.currentVersion}.`
+              : `${name} is available on GitHub. You have ${snapshot.currentVersion}.`;
 
   const actions =
     download.state === 'downloading' ? (
@@ -68,8 +76,15 @@ export function UpdateDialog({ snapshot, onClose }: { snapshot: UpdateSnapshot; 
     ) : download.state === 'failed' ? (
       <>
         <DialogButton onClick={openRelease}>Open Releases Page</DialogButton>
-        <DialogButton tone="primary" autoFocus onClick={() => void updates?.download()}>
+        <DialogButton tone="primary" autoFocus onClick={() => void (isSource ? updates?.install() : updates?.download())}>
           Try Again
+        </DialogButton>
+      </>
+    ) : isSource ? (
+      <>
+        <DialogButton onClick={onClose}>Remind Me Later</DialogButton>
+        <DialogButton tone="primary" autoFocus onClick={() => void updates?.install()}>
+          Update & Restart
         </DialogButton>
       </>
     ) : update.asset ? (

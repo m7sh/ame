@@ -329,8 +329,8 @@ export interface UpdateSnapshot {
   currentVersion: string;
   available: AvailableUpdate | null;
   download: UpdateDownload;
-  /** How Install works here: nsis (Windows), dmg (macOS), appimage or deb (Linux). */
-  installKind: 'nsis' | 'dmg' | 'appimage' | 'deb';
+  /** How Install works here: nsis (Windows), dmg (macOS), appimage, deb, or source (Linux). */
+  installKind: 'nsis' | 'dmg' | 'appimage' | 'deb' | 'source';
 }
 
 export const desktop: DesktopApi | null =

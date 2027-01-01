@@ -1,5 +1,5 @@
 import { app, ipcMain, net, shell, type BrowserWindow } from 'electron';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { chmod, copyFile, rename, rm } from 'node:fs/promises';
@@ -21,7 +21,8 @@ import { LATEST_RELEASE_API, RELEASES_PAGE, readRelease, tagNamesVersion, UPDATE
  * - macOS: the DMG is opened and the app quits, so the new one can be dragged
  *   over it.
  * - Linux AppImage: the file replaces the running AppImage and the app restarts.
- * - Linux .deb: handed to the system's package installer.
+ * - Linux .deb: installs via pkexec apt-get when available (then restarts), or opens the package.
+ * - Linux source install: runs update.sh in place (git pull + rebuild + icon refresh) and restarts.
  */
 
 export type UpdateDownload =
@@ -44,15 +45,115 @@ const FIRST_CHECK_DELAY_MS = 10_000;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const PROGRESS_INTERVAL_MS = 150;
 
+function detectSourceRepo(): string | null {
+  if (app.isPackaged || process.platform !== 'linux') return null;
+  const repoRoot = join(app.getAppPath(), '..');
+  if (existsSync(join(repoRoot, 'update.sh')) && existsSync(join(repoRoot, '.git'))) return repoRoot;
+  return null;
+}
+
+const sourceRepo: string | null = detectSourceRepo();
 const installKind: InstallKind =
-  process.platform === 'win32' ? 'nsis' : process.platform === 'darwin' ? 'dmg' : process.env.APPIMAGE ? 'appimage' : 'deb';
+  process.platform === 'win32'
+    ? 'nsis'
+    : process.platform === 'darwin'
+      ? 'dmg'
+      : process.env.APPIMAGE
+        ? 'appimage'
+        : sourceRepo
+          ? 'source'
+          : 'deb';
 
 let available: AvailableUpdate | null = null;
 let download: UpdateDownload = { state: 'idle' };
 let readyFile: string | null = null;
 let abort: AbortController | null = null;
+let updateProc: ChildProcess | null = null;
+let updateCancelled = false;
 let checking: Promise<void> | null = null;
 let push: (snapshot: UpdateSnapshot) => void = () => {};
+
+function buildUpdateEnv(): NodeJS.ProcessEnv {
+  const home = process.env.HOME ?? '';
+  const extraPaths = [
+    home && join(home, '.local', 'share', 'mise', 'shims'),
+    home && join(home, '.local', 'share', 'pnpm'),
+    home && join(home, '.local', 'bin'),
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+  ].filter(Boolean) as string[];
+  const existing = (process.env.PATH ?? '').split(':').filter(Boolean);
+  return {
+    ...process.env,
+    NO_COLOR: '1',
+    PATH: [...new Set([...extraPaths, ...existing])].join(':'),
+  };
+}
+
+function lastErrorLine(output: string, fallback: string): string {
+  const lines = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.at(-1)?.slice(0, 220) || fallback;
+}
+
+function runSourceUpdate(): void {
+  if (!sourceRepo || updateProc) return;
+  const script = join(sourceRepo, 'update.sh');
+  updateCancelled = false;
+  setDownload({ state: 'downloading', fraction: null });
+
+  let output = '';
+  const append = (chunk: Buffer | string) => {
+    output = (output + chunk.toString()).slice(-8192);
+  };
+
+  const child = spawn('bash', [script], {
+    cwd: sourceRepo,
+    env: buildUpdateEnv(),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  updateProc = child;
+  child.stdout?.on('data', append);
+  child.stderr?.on('data', append);
+
+  child.on('error', (error) => {
+    if (updateProc === child) updateProc = null;
+    if (updateCancelled) return;
+    setDownload({ state: 'failed', message: error.message || 'Couldn’t start update.sh.' });
+  });
+
+  child.on('close', (code) => {
+    if (updateProc === child) updateProc = null;
+    if (updateCancelled) {
+      updateCancelled = false;
+      setDownload({ state: 'idle' });
+      return;
+    }
+    if (code === 0) {
+      if (/already up to date/i.test(output)) {
+        setDownload({
+          state: 'failed',
+          message: 'No newer commits found on your current branch yet. Try again shortly or run ame --update.',
+        });
+        return;
+      }
+      app.relaunch({ execPath: process.execPath, args: process.argv.slice(1) });
+      app.quit();
+      return;
+    }
+    setDownload({ state: 'failed', message: lastErrorLine(output, `Update failed (exit ${code ?? 'unknown'}).`) });
+  });
+}
+
+function hasSystemTool(name: string): boolean {
+  return (process.env.PATH ?? '')
+    .split(':')
+    .filter(Boolean)
+    .some((dir) => existsSync(join(dir, name)));
+}
 
 const updatesDir = () => join(app.getPath('userData'), 'updates');
 
@@ -142,6 +243,10 @@ function clearUpdatesDir(): void {
 }
 
 async function startDownload(): Promise<void> {
+  if (installKind === 'source') {
+    runSourceUpdate();
+    return;
+  }
   const update = available;
   const asset = update?.asset;
   if (!update || !asset || download.state === 'downloading') return;
@@ -196,6 +301,11 @@ async function startDownload(): Promise<void> {
 }
 
 function cancelDownload(): void {
+  if (updateProc) {
+    updateCancelled = true;
+    updateProc.kill('SIGTERM');
+    return;
+  }
   abort?.abort();
   abort = null;
   if (download.state === 'downloading') setDownload({ state: 'idle' });
@@ -203,6 +313,10 @@ function cancelDownload(): void {
 
 /** Runs the downloaded installer for this kind of install. Returns false if there is nothing to install. */
 async function install(): Promise<boolean> {
+  if (installKind === 'source') {
+    runSourceUpdate();
+    return true;
+  }
   const file = readyFile;
   if (download.state !== 'ready' || !file || !existsSync(file)) return false;
   // A development run isn't installed anywhere: show the file instead of installing over the real app.
@@ -234,6 +348,25 @@ async function install(): Promise<boolean> {
       return true;
     }
     case 'deb': {
+      if (hasSystemTool('pkexec') && hasSystemTool('apt-get')) {
+        await new Promise<void>((resolve, reject) => {
+          let stderr = '';
+          const child = spawn('pkexec', ['apt-get', 'install', '-y', file], {
+            stdio: ['ignore', 'ignore', 'pipe'],
+          });
+          child.stderr?.on('data', (chunk: Buffer | string) => {
+            stderr = (stderr + chunk.toString()).slice(-4096);
+          });
+          child.on('error', reject);
+          child.on('close', (code) => {
+            if (code === 0) resolve();
+            else reject(new Error(lastErrorLine(stderr, `Package install failed (exit ${code ?? 'unknown'}).`)));
+          });
+        });
+        app.relaunch({ execPath: process.execPath, args: process.argv.slice(1) });
+        app.quit();
+        return true;
+      }
       const error = await shell.openPath(file);
       if (error) throw new Error(error);
       return true;

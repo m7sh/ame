@@ -66,6 +66,7 @@ describe('updateRelease', () => {
     expect(pickAsset(ASSETS, 'appimage', 'x64')?.name).toBe('BitChord-1.12.0-linux-x86_64.AppImage');
     expect(pickAsset(ASSETS, 'deb', 'x64')?.name).toBe('BitChord-1.12.0-linux-amd64.deb');
     expect(pickAsset(ASSETS, 'deb', 'arm64')).toBeNull();
+    expect(pickAsset(ASSETS, 'source', 'x64')).toBeNull();
   });
 
   it('lets Apple silicon fall back to the Intel build, but not the other way', () => {

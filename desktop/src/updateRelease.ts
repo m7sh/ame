@@ -23,7 +23,7 @@ export interface UpdateAsset {
 }
 
 /** How this copy of the app was installed, which decides the installer it takes. */
-export type InstallKind = 'nsis' | 'dmg' | 'appimage' | 'deb';
+export type InstallKind = 'nsis' | 'dmg' | 'appimage' | 'deb' | 'source';
 
 export interface AvailableUpdate {
   /** The release's tag without its `v`, as GitHub shows it: `1.12`. */
@@ -76,6 +76,9 @@ function assetPatterns(kind: InstallKind, arch: string): RegExp[] {
       return arch === 'x64' ? [/-linux-x86_64\.AppImage$/i] : [];
     case 'deb':
       return arch === 'x64' ? [/-linux-amd64\.deb$/i] : [];
+    case 'source':
+      // Source installs update in place via update.sh instead of downloading a package.
+      return [];
   }
 }
 

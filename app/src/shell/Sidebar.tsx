@@ -308,7 +308,9 @@ export function Sidebar() {
                 {softwareUpdate.download.state === 'ready'
                   ? 'Install Update'
                   : softwareUpdate.download.state === 'downloading'
-                    ? 'Downloading Update…'
+                    ? softwareUpdate.installKind === 'source'
+                      ? 'Updating…'
+                      : 'Downloading Update…'
                     : 'Software Update'}
               </span>
               <span className="ml-auto rounded-[10px] bg-key px-[7px] py-0.5 type-subhead-emphasized text-white" title={`ame ${softwareUpdate.available.version} is available`}>

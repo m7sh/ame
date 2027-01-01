@@ -117,6 +117,33 @@ describe('SoftwareUpdateHost', () => {
     push(snapshot({ state: 'idle' }, '1.13'));
     expect(dialog()?.textContent).toContain('ame 1.13');
   });
+
+  it('runs in-place update directly for source installs', () => {
+    const sourceSnap = (download: UpdateSnapshot['download'] = { state: 'idle' }): UpdateSnapshot => ({
+      currentVersion: '1.0.0',
+      installKind: 'source',
+      download,
+      available: {
+        version: '1.0.1',
+        releaseUrl: 'https://github.com/m7sh/ame/releases/tag/v1.0.1',
+        notes: '- Fix updater',
+        asset: null,
+      },
+    });
+    push(sourceSnap());
+    expect(dialog()?.textContent).toContain('ame will pull the latest update, rebuild and restart automatically.');
+    click(button('Update & Restart'));
+    expect(updates.install).toHaveBeenCalledOnce();
+    expect(updates.download).not.toHaveBeenCalled();
+
+    push(sourceSnap({ state: 'downloading', fraction: null }));
+    expect(dialog()?.textContent).toContain('Updating ame 1.0.1 and rebuilding…');
+
+    push(sourceSnap({ state: 'failed', message: 'Build failed' }));
+    expect(dialog()?.textContent).toContain('Couldn’t update ame 1.0.1.');
+    click(button('Try Again'));
+    expect(updates.install).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('parseBlocks', () => {
