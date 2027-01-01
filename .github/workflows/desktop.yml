@@ -13,7 +13,7 @@ name: Desktop
 #   are never replaced, so their download counts stay.
 on:
   push:
-    branches: [main]
+    branches: [master, main]
   pull_request:
   workflow_dispatch:
   release:
@@ -79,10 +79,8 @@ jobs:
           PARTY: ${{ secrets.VITE_PARTY_SERVER_URL || vars.VITE_PARTY_SERVER_URL }}
           AUTH: ${{ secrets.BITCHORD_ADDON_AUTH_URL }}
         run: |
-          missing=0
-          if [ -z "$PARTY" ]; then echo "::error::Set the repository secret VITE_PARTY_SERVER_URL before releasing the desktop app."; missing=1; fi
-          if [ -z "$AUTH" ]; then echo "::error::Set the repository secret BITCHORD_ADDON_AUTH_URL before releasing the desktop app."; missing=1; fi
-          exit $missing
+          if [ -z "$PARTY" ]; then echo "::warning::VITE_PARTY_SERVER_URL is not set; Listen Together parties will be disabled."; fi
+          if [ -z "$AUTH" ]; then echo "::warning::BITCHORD_ADDON_AUTH_URL is not set; addons requiring BitChord auth will be disabled."; fi
 
       - name: Version from the release tag
         if: github.event_name == 'release'
@@ -113,8 +111,8 @@ jobs:
       - name: Build the site and the app
         run: pnpm --filter @bitchord/desktop build:app
         env:
-          VITE_PARTY_SERVER_URL: ${{ secrets.VITE_PARTY_SERVER_URL || vars.VITE_PARTY_SERVER_URL || 'https://party.example.com' }}
-          BITCHORD_ADDON_AUTH_URL: ${{ secrets.BITCHORD_ADDON_AUTH_URL }}
+          VITE_PARTY_SERVER_URL: ${{ secrets.VITE_PARTY_SERVER_URL || vars.VITE_PARTY_SERVER_URL || '' }}
+          BITCHORD_ADDON_AUTH_URL: ${{ secrets.BITCHORD_ADDON_AUTH_URL || '' }}
 
       - name: Check the native audio engine
         if: matrix.name == 'Windows'
@@ -190,7 +188,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BitChord-${{ matrix.name }}
+          name: ame-${{ matrix.name }}
           path: |
             desktop/release/*.exe
             desktop/release/*.dmg
@@ -236,7 +234,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: BitChord-*
+          pattern: ame-*
           path: installers
           merge-multiple: true
 
