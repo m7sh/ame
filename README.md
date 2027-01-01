@@ -111,6 +111,19 @@ ame --help, -h       Show help message
   - `BITCHORD_ADDON_AUTH_URL` — enables addon authentication.
   - When unset, those integrations stay disabled and the build completes with a warning.
 
+## Support
+
+If you enjoy **ame** and want to support development, you can tip via UPI:
+
+<p align="center">
+  <img src="upi_support.jpg" alt="UPI QR code for m7sh@slc" width="240" />
+</p>
+
+<p align="center">
+  <strong>Account holder:</strong> MOHAMMED MUSHARAF<br />
+  <strong>UPI ID:</strong> <code>m7sh@slc</code>
+</p>
+
 ## Attribution & License
 
 Built on [TeamBitChord/BitChord-PC](https://github.com/TeamBitChord/BitChord-PC) by Kushagra Singh and contributors.
