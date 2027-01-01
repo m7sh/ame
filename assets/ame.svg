@@ -1,5 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#101215"/>
-  <rect x="10" y="10" width="108" height="108" rx="22" fill="#f0b949"/>
-  <text x="64" y="83" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="62" fill="#111316">雨</text>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="120" y1="60" x2="904" y2="964" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c1220"/>
+      <stop offset="48%" stop-color="#14070e"/>
+      <stop offset="100%" stop-color="#070205"/>
+    </linearGradient>
+    <radialGradient id="ambientGlow" cx="512" cy="640" r="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d9a56c" stop-opacity="0.42"/>
+      <stop offset="45%" stop-color="#e85f6f" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0d0509" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="topSheen" cx="280" cy="180" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8e8d8" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#d9a56c" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rimStroke" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe7c8" stop-opacity="0.48"/>
+      <stop offset="40%" stop-color="#d9a56c" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#e85f6f" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="barLeft" x1="306" y1="310" x2="306" y2="750" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe1b0"/>
+      <stop offset="55%" stop-color="#d9a56c"/>
+      <stop offset="100%" stop-color="#b36c45"/>
+    </linearGradient>
+    <linearGradient id="barCenter" x1="512" y1="186" x2="512" y2="838" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="48%" stop-color="#f8e8db"/>
+      <stop offset="100%" stop-color="#d9a56c"/>
+    </linearGradient>
+    <linearGradient id="barRight" x1="718" y1="290" x2="718" y2="730" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffc2b8"/>
+      <stop offset="52%" stop-color="#ff8e7c"/>
+      <stop offset="100%" stop-color="#d64a60"/>
+    </linearGradient>
+    <linearGradient id="haloRing" x1="200" y1="200" x2="824" y2="824" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8e3c7" stop-opacity="0.34"/>
+      <stop offset="50%" stop-color="#d9a56c" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ff8e7c" stop-opacity="0.28"/>
+    </linearGradient>
+    <radialGradient id="centerGlow" cx="512" cy="512" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff0dc" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#d9a56c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="228" fill="url(#ambientGlow)"/>
+  <rect width="1024" height="1024" rx="228" fill="url(#topSheen)"/>
+  <rect x="10" y="10" width="1004" height="1004" rx="220" stroke="url(#rimStroke)" stroke-width="6"/>
+  <circle cx="512" cy="512" r="348" stroke="url(#haloRing)" stroke-width="4" fill="none"/>
+  <circle cx="512" cy="512" r="260" fill="url(#centerGlow)"/>
+  <g transform="rotate(-11 512 512)">
+    <rect x="262" y="346" width="96" height="364" rx="48" fill="url(#barLeft)"/>
+    <rect x="458" y="218" width="108" height="588" rx="54" fill="url(#barCenter)"/>
+    <rect x="666" y="328" width="96" height="404" rx="48" fill="url(#barRight)"/>
+    <circle cx="310" cy="264" r="34" fill="#ffe1b0" fill-opacity="0.95"/>
+    <circle cx="714" cy="804" r="28" fill="#ff8e7c" fill-opacity="0.9"/>
+  </g>
 </svg>

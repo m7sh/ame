@@ -1,10 +1,87 @@
 <svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="1024" height="1024" rx="128" fill="url(#paint0_linear_1_3)"/>
-<path d="M142.673 587.458C156.137 564.68 185.634 557.171 208.339 570.696H208.363C373.538 668.803 646.056 677.824 803.759 629.96C829.083 622.28 855.863 636.576 863.537 661.9C871.211 687.236 856.927 713.999 831.585 721.698C650.553 776.654 349.61 766.036 159.441 653.143C136.614 639.624 129.148 610.206 142.673 587.458ZM213.749 425.386C225.316 406.567 249.917 400.631 268.705 412.198C406.463 496.89 616.454 521.412 779.396 471.951C800.527 465.569 822.846 477.478 829.26 498.574C835.624 519.705 823.709 541.982 802.614 548.408C616.491 604.882 385.105 577.526 226.906 480.312C208.118 468.745 202.183 444.15 213.749 425.386ZM276.478 285.823C285.657 270.768 305.363 265.994 320.418 275.235C440.747 348.734 592.225 365.381 770.619 324.622C787.81 320.706 804.946 331.476 808.862 348.673C812.797 365.87 802.069 383.005 784.836 386.922C589.612 431.542 422.154 412.32 287.064 329.763C272.01 320.522 267.237 300.877 276.478 285.823Z" fill="white"/>
-<defs>
-<linearGradient id="paint0_linear_1_3" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
-<stop stop-color="#FB5C74"/>
-<stop offset="1" stop-color="#FA233B"/>
-</linearGradient>
-</defs>
+  <defs>
+    <!-- Deep obsidian-plum backdrop matching Omarchy glass aesthetic -->
+    <linearGradient id="bg" x1="120" y1="60" x2="904" y2="964" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c1220"/>
+      <stop offset="48%" stop-color="#14070e"/>
+      <stop offset="100%" stop-color="#070205"/>
+    </linearGradient>
+
+    <!-- Warm ambient radial glow rising from bottom-center -->
+    <radialGradient id="ambientGlow" cx="512" cy="640" r="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d9a56c" stop-opacity="0.42"/>
+      <stop offset="45%" stop-color="#e85f6f" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0d0509" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle top-left specular sheen on the glass squircle -->
+    <radialGradient id="topSheen" cx="280" cy="180" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8e8d8" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#d9a56c" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Delicate inner rim stroke -->
+    <linearGradient id="rimStroke" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe7c8" stop-opacity="0.48"/>
+      <stop offset="40%" stop-color="#d9a56c" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#e85f6f" stop-opacity="0.24"/>
+    </linearGradient>
+
+    <!-- Raindrop wave bar gradients -->
+    <linearGradient id="barLeft" x1="306" y1="310" x2="306" y2="750" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe1b0"/>
+      <stop offset="55%" stop-color="#d9a56c"/>
+      <stop offset="100%" stop-color="#b36c45"/>
+    </linearGradient>
+
+    <linearGradient id="barCenter" x1="512" y1="186" x2="512" y2="838" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="48%" stop-color="#f8e8db"/>
+      <stop offset="100%" stop-color="#d9a56c"/>
+    </linearGradient>
+
+    <linearGradient id="barRight" x1="718" y1="290" x2="718" y2="730" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffc2b8"/>
+      <stop offset="52%" stop-color="#ff8e7c"/>
+      <stop offset="100%" stop-color="#d64a60"/>
+    </linearGradient>
+
+    <!-- Subtle acoustic ripple ring -->
+    <linearGradient id="haloRing" x1="200" y1="200" x2="824" y2="824" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8e3c7" stop-opacity="0.34"/>
+      <stop offset="50%" stop-color="#d9a56c" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ff8e7c" stop-opacity="0.28"/>
+    </linearGradient>
+
+    <!-- Soft drop glow beneath the central raindrop -->
+    <radialGradient id="centerGlow" cx="512" cy="512" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff0dc" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#d9a56c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Squircle shell -->
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="228" fill="url(#ambientGlow)"/>
+  <rect width="1024" height="1024" rx="228" fill="url(#topSheen)"/>
+  <rect x="10" y="10" width="1004" height="1004" rx="220" stroke="url(#rimStroke)" stroke-width="6"/>
+
+  <!-- Soft acoustic halo ring -->
+  <circle cx="512" cy="512" r="348" stroke="url(#haloRing)" stroke-width="4" fill="none"/>
+  <circle cx="512" cy="512" r="260" fill="url(#centerGlow)"/>
+
+  <!-- Three tilted raindrop-soundwave bars (ame = rain + rhythm) -->
+  <g transform="rotate(-11 512 512)">
+    <!-- Left amber raindrop bar -->
+    <rect x="262" y="346" width="96" height="364" rx="48" fill="url(#barLeft)"/>
+    <!-- Center tall pearl-gold raindrop bar -->
+    <rect x="458" y="218" width="108" height="588" rx="54" fill="url(#barCenter)"/>
+    <!-- Right warm coral-rose raindrop bar -->
+    <rect x="666" y="328" width="96" height="404" rx="48" fill="url(#barRight)"/>
+
+    <!-- Tiny luminous falling droplets completing the "ame" motif -->
+    <circle cx="310" cy="264" r="34" fill="#ffe1b0" fill-opacity="0.95"/>
+    <circle cx="714" cy="804" r="28" fill="#ff8e7c" fill-opacity="0.9"/>
+  </g>
 </svg>

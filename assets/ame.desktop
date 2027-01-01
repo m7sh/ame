@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=ame
-Comment=Fast pure-Rust desktop YouTube Music player
+Comment=Desktop music player with live Omarchy theming and ambient effects
 Exec=ame
 Icon=ame
 Terminal=false
